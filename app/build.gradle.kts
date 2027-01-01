@@ -3,18 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose"); id("com.google.devtools.ksp")
     id("com.google.dagger.hilt.android")
 }
-val keys = rootProject.file("keystore.properties")
 android {
     namespace = "com.family.tree"
     compileSdk = 36
     defaultConfig { applicationId = "com.family.tree"; minSdk = 26; targetSdk = 36; versionCode = 2; versionName = "1.1" }
-    if (keys.exists()) {
-        val p = java.util.Properties().apply { keys.inputStream().use { load(it) } }
-        signingConfigs { create("release") {
-            storeFile = rootProject.file(p.getProperty("storeFile")); storePassword = p.getProperty("storePassword")
-            keyAlias = p.getProperty("keyAlias"); keyPassword = p.getProperty("keyPassword") } }
-        buildTypes { getByName("release") { signingConfig = signingConfigs.getByName("release") } }
-    }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
