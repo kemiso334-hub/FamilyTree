@@ -78,7 +78,7 @@ fun TreeScreen(f: Family, start: Long, open: (Long) -> Unit) {
             val branchColor = androidx.compose.ui.graphics.Color(0xFF668B55)
             val trunkColor = androidx.compose.ui.graphics.Color(0xFF79543A)
             val validLinks = f.links.filter { it.parentId in nodes && it.childId in nodes }
-            val rootX = (nodes.values.minOfOrNull { it.column } ?: 0) * (W + 60) + W / 2
+            val rootX = W / 2f // column 0 is the centered trunk; branches extend left and right
             val topY = (nodes.values.minOfOrNull { it.generation } ?: 0) * (H + 140) + H + 24
             val bottomY = (nodes.values.maxOfOrNull { it.generation } ?: 0) * (H + 140) + H + 80
             val trunk = Path().apply {

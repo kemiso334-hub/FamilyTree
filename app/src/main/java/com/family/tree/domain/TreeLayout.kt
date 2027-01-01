@@ -2,7 +2,7 @@ package com.family.tree.domain
 
 import kotlin.math.max
 
-data class Node(val id: Long, val column: Int, val generation: Int)
+data class Node(val id: Long, val column: Float, val generation: Int)
 
 /**
  * Stable, defensive graph layout. Parent-child edges determine generations; spouses are
@@ -56,7 +56,7 @@ fun layout(f: Family): List<Node> {
         if (!changed) break
     }
 
-    val columns = mutableMapOf<Long, Int>()
+    val columns = mutableMapOf<Long, Float>()
     val parents = accepted.groupBy({ it.childId }, { it.parentId })
     val result = mutableListOf<Node>()
     generation.keys.groupBy { generation.getValue(it) }.toSortedMap().forEach { (g, rowIds) ->
@@ -71,12 +71,15 @@ fun layout(f: Family): List<Node> {
                 if (u.wifeId == id && u.husbandId in rowIds) row.add(u.husbandId)
             }
         }
-        row.forEach { id ->
-            if (id !in columns) {
-                val column = row.count { it in columns }
-                columns[id] = column
-                result += Node(id, column, g)
-            }
+        // Center every generation around the trunk instead of growing from column 0
+        // toward the right. A single founder therefore sits exactly in the middle,
+        // while descendants spread evenly to both sides of that central axis.
+        val orderedRow = row.filter { it !in columns }
+        val midpoint = (orderedRow.size - 1) / 2f
+        orderedRow.forEachIndexed { index, id ->
+            val column = index - midpoint
+            columns[id] = column
+            result += Node(id, column, g)
         }
     }
     return result

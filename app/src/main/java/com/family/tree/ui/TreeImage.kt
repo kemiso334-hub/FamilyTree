@@ -15,9 +15,11 @@ fun saveTree(c: Context, f: Family, uri: Uri) {
     val cardH = 120f
     val gapX = 60f
     val gapY = 140f
-    fun x(id: Long) = placed.getValue(id).column * (cardW + gapX) + 30f
+    val minColumn = placed.values.minOf { it.column }
+    val maxColumn = placed.values.maxOf { it.column }
+    fun x(id: Long) = (placed.getValue(id).column - minColumn) * (cardW + gapX) + 30f
     fun y(id: Long) = placed.getValue(id).generation * (cardH + gapY) + 30f
-    val w = (placed.values.maxOf { it.column } + 1) * (cardW + gapX) + 60f
+    val w = (maxColumn - minColumn + 1f) * (cardW + gapX) + 60f
     val h = (placed.values.maxOf { it.generation } + 1) * (cardH + gapY) + 60f
     val scale = minOf(1f, 4096f / maxOf(w, h))
     val bitmap = Bitmap.createBitmap((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
@@ -31,7 +33,7 @@ fun saveTree(c: Context, f: Family, uri: Uri) {
 
     val minGen = placed.values.minOf { it.generation }
     val maxGen = placed.values.maxOf { it.generation }
-    val rootX = (placed.values.minOf { it.column } * (cardW + gapX)) + cardW / 2f + 30f
+    val rootX = (0f - minColumn) * (cardW + gapX) + cardW / 2f + 30f
     val trunkPath = Path().apply {
         moveTo(rootX, minGen * (cardH + gapY) + cardH + 24f)
         cubicTo(rootX - 24f, h / 3f, rootX + 28f, h * 2f / 3f, rootX, maxGen * (cardH + gapY) + cardH + 50f)

@@ -30,6 +30,18 @@ class MoreTest {
         ))
         assertEquals(setOf(1L, 2L), layout(family).map { it.id }.toSet())
     }
+    @Test fun descendantsSpreadToBothSidesOfCenteredFounder() {
+        val family = Family(
+            listOf(Person(1, "grandfather")) + (2L..5L).map { Person(it, "child$it") },
+            links = (2L..5L).map { ParentChild(1, it) }
+        )
+        val nodes = layout(family).associateBy { it.id }
+        assertEquals(0f, nodes.getValue(1).column, 0.001f)
+        val childColumns = (2L..5L).map { nodes.getValue(it).column }
+        assertTrue("children must extend left of the trunk", childColumns.any { it < 0f })
+        assertTrue("children must extend right of the trunk", childColumns.any { it > 0f })
+        assertEquals(0f, childColumns.average().toFloat(), 0.001f)
+    }
     @Test fun large() {
         // 4 generations, 200 people
         val f = Family((1L..200L).map { Person(it, "p$it") },
