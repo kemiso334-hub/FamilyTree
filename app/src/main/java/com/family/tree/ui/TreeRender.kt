@@ -18,7 +18,12 @@ private const val CARD_W = 240f
 private const val CARD_H = 128f
 private const val COL = 270f
 private const val ROW = 500f
-internal val SKY = Color.rgb(226, 240, 247)
+internal val SKY = Color.rgb(234, 243, 242)
+
+/** One colour per generation; the first three ancestors share the gold of the trunk. */
+private val generationColours = intArrayOf(
+    0xFFFFE9B0.toInt(), 0xFFFFFCF1.toInt(), 0xFFE4F0FA.toInt(), 0xFFFBE9EF.toInt(),
+    0xFFEEE9FB.toInt(), 0xFFE8F6E4.toInt(), 0xFFFDF0DC.toInt())
 
 internal fun ancestorDepthMap(f: Family, startId: Long): Map<Long, Int> {
     val depths = linkedMapOf<Long, Int>()
@@ -67,72 +72,21 @@ class TreeRenderer(private val f: Family, private val badge: (depth: Int, male: 
         fun around(rx: Float, ry: Float) = Pair(
             x(n) + (r.nextGaussian().toFloat() * rx).coerceIn(-2 * rx, 2 * rx),
             y(n) - 20f + (r.nextGaussian().toFloat() * ry).coerceIn(-2 * ry, 2 * ry))
-        val leaves = List(95) {
-            val (lx, ly) = around(100f, 85f)
+        val leaves = List(16) {
+            val (lx, ly) = around(120f, 55f)
             Leaf(lx, ly, r.nextFloat() * 360f, 20f + r.nextFloat() * 14f, greens[r.nextInt(greens.size)])
         }
         Crown(x(n), y(n), leaves, List(4) { around(105f, 75f) })
     }
-
-    /** Circles that together form the round, dense crown: around people and along the limbs. */
-    private val shade: List<Pair<Float, Float>> = nodes.values.map { x(it) to y(it) - 30f } +
-        links.flatMap { link ->
-            val a = nodes.getValue(link.parentId)
-            val b = nodes.getValue(link.childId)
-            listOf(0.35f, 0.65f).map { t -> (x(a) + (x(b) - x(a)) * t) to (y(a) + (y(b) - y(a)) * t - 30f) }
-        }.filter { it.second < -ROW * 0.45f }
-    /** Extra foliage that fills the gaps between people. */
-    private val filler: List<Leaf> = shade.flatMapIndexed { i, (cx, cy) ->
-        val r = Random(i * 17L + 3)
-        if (cy >= -ROW * 0.45f) emptyList() else List(26) {
-            Leaf(cx + (r.nextFloat() * 2 - 1) * 210f, cy + (r.nextFloat() * 2 - 1) * 190f,
-                r.nextFloat() * 360f, 18f + r.nextFloat() * 12f, greens[r.nextInt(greens.size)])
-        }
-    }
-
-    /** The wide round canopy of a Sidr tree, behind everything above the first ancestors. */
-    private val dome: RectF? = nodes.values.filter { it.generation + it.lift > 0.3f }.takeIf { it.isNotEmpty() }?.let { up ->
-        val left = up.minOf { x(it) }
-        val right = up.maxOf { x(it) }
-        val top = up.minOf { y(it) }
-        val cx = (left + right) / 2
-        val half = (right - left) / 2 + 300f
-        RectF(cx - half, top - 330f, cx + half, -ROW * 0.25f)
-    }
-
-    /** Scalloped edge: overlapping circles along the dome. */
-    private val domeEdge: List<Pair<Float, Float>> = dome?.let { d ->
-        val rx = d.width() / 2
-        val ry = d.height() / 2
-        val count = (3.2f * (rx + ry) / 150f).toInt().coerceIn(18, 220)
-        List(count) { i ->
-            val a = 2 * Math.PI * i / count
-            (d.centerX() + rx * 0.9f * cos(a).toFloat()) to (d.centerY() + ry * 0.86f * sin(a).toFloat())
-        }
-    } ?: emptyList()
-
-    private val domeLeaves: List<Leaf> = dome?.let { d ->
-        val r = Random(99)
-        val count = (d.width() * d.height() / 2600f).toInt().coerceAtMost(9000)
-        List(count) {
-            val a = r.nextFloat() * 2 * Math.PI.toFloat()
-            val far = sqrt(r.nextFloat()) * 1.02f
-            val ly = sin(a) * far
-            // lighter on top where the sun falls, darker underneath
-            val tone = ((ly + 1f) * 1.6f + r.nextFloat()).toInt().coerceIn(0, 3)
-            Leaf(d.centerX() + cos(a) * far * d.width() / 2, d.centerY() + ly * d.height() / 2,
-                r.nextFloat() * 360f, 17f + r.nextFloat() * 13f, greens[3 - tone])
-        }
-    } ?: emptyList()
 
     val isEmpty get() = nodes.isEmpty()
     private val groundY = CARD_H / 2 + 250f
 
     /** Everything that is drawn, trunk and crown included. */
     val bounds: RectF = if (nodes.isEmpty()) RectF(0f, 0f, 1f, 1f) else RectF(
-        min(nodes.values.minOf { x(it) } - 320f, (dome?.left ?: 0f) - 120f),
-        min(nodes.values.minOf { y(it) } - 320f, (dome?.top ?: 0f) - 120f),
-        max(nodes.values.maxOf { x(it) } + 320f, (dome?.right ?: 0f) + 120f),
+        nodes.values.minOf { x(it) } - 320f,
+        nodes.values.minOf { y(it) } - 320f,
+        nodes.values.maxOf { x(it) } + 320f,
         groundY + 140f)
 
     fun hit(wx: Float, wy: Float): Long? = nodes.values.firstOrNull { cardOf(it).contains(wx, wy) }?.id
@@ -163,22 +117,7 @@ class TreeRenderer(private val f: Family, private val badge: (depth: Int, male: 
         fun seen(x: Float, y: Float, r: Float) =
             visible == null || x + r > visible.left && x - r < visible.right && y + r > visible.top && y - r < visible.bottom
 
-        sky(canvas)
         ground(canvas)
-        dome?.let { d ->
-            fill.color = Color.rgb(207, 227, 196)
-            canvas.drawOval(d, fill)
-            domeEdge.forEach { if (seen(it.first, it.second, 190f)) canvas.drawCircle(it.first, it.second, 180f, fill) }
-        }
-        // the crown: two solid layers, then the foliage
-        fill.color = Color.rgb(215, 231, 206)
-        // opaque circles look like one shape, and stay cheap to draw even for huge trees
-        val crown = shade.filter { it.second < -ROW * 0.45f }
-        crown.forEach { if (seen(it.first, it.second, 250f)) canvas.drawCircle(it.first, it.second, 250f, fill) }
-        fill.color = Color.rgb(193, 217, 178)
-        crown.forEach { if (seen(it.first, it.second, 185f)) canvas.drawCircle(it.first, it.second, 185f, fill) }
-        domeLeaves.forEach { if (seen(it.x, it.y, 60f)) leaf(canvas, it) }
-        filler.forEach { if (seen(it.x, it.y, 60f)) leaf(canvas, it) }
         trunk(canvas)
         crowns.forEach { crown ->
             if (seen(crown.x, crown.y, 320f))
@@ -195,32 +134,10 @@ class TreeRenderer(private val f: Family, private val badge: (depth: Int, male: 
             limb(canvas, sx, sy, x(child), y(child), weight.getValue(childId), lineage, own.all { it.adopted })
         }
         marriages(canvas)
-        crowns.forEach { crown ->
-            crown.fruits.forEach { (fx, fy) -> if (seen(fx, fy, 20f)) fruit(canvas, fx, fy) }
-        }
         people.forEach { p ->
             val n = nodes.getValue(p.id)
             if (seen(x(n), y(n), CARD_W)) card(canvas, p, n, p.id == focusId, depths[p.id])
         }
-    }
-
-    /** Soft sky fading to the horizon, with distant hills behind the trunk. */
-    private fun sky(canvas: Canvas) {
-        val top = bounds.top
-        val band = (groundY - top) / 12f
-        for (i in 0 until 12) {
-            val t = i / 11f
-            fill.color = Color.rgb((226 + 24 * t).toInt(), (240 + 4 * t).toInt(), (247 - 27 * t).toInt())
-            canvas.drawRect(bounds.left, top + band * i, bounds.right, top + band * (i + 1) + 1f, fill)
-        }
-        val half = bounds.width() / 2
-        val mid = bounds.centerX()
-        fill.color = Color.rgb(222, 226, 190)
-        canvas.drawOval(RectF(mid - half * 1.3f, groundY - 90f, mid + half * 0.2f, groundY + 190f), fill)
-        fill.color = Color.rgb(210, 219, 178)
-        canvas.drawOval(RectF(mid - half * 0.2f, groundY - 60f, mid + half * 1.3f, groundY + 200f), fill)
-        fill.color = Color.rgb(233, 224, 190)
-        canvas.drawRect(bounds.left, groundY + 25f, bounds.right, bounds.bottom, fill)
     }
 
     private fun ground(canvas: Canvas) {
@@ -273,10 +190,13 @@ class TreeRenderer(private val f: Family, private val badge: (depth: Int, male: 
     private fun limb(canvas: Canvas, sx: Float, sy: Float, ex: Float, ey: Float, weight: Int, lineage: Boolean, adopted: Boolean) {
         val start = min(70f, 12f + 8f * sqrt(weight.toFloat()))
         val end = max(7f, start * 0.45f)
-        val rise = sy - ey
-        // climb along the stem first, then fork out to the child
-        val c1x = sx; val c1y = sy - rise * 0.75f
-        val c2x = sx + (ex - sx) * 0.3f; val c2y = ey + min(rise * 0.4f, ROW * 0.45f)
+        // from the trunk: up, then out along the bough; further out: a level S-curve
+        val fromTrunk = kotlin.math.abs(sx) < COL
+        val mx = (sx + ex) / 2
+        val c1x = if (fromTrunk) sx else mx
+        val c1y = if (fromTrunk) ey else sy
+        val c2x = if (fromTrunk) sx + (ex - sx) * 0.15f else mx
+        val c2y = ey
         val steps = 18
         val left = ArrayList<Pair<Float, Float>>(steps + 1)
         val right = ArrayList<Pair<Float, Float>>(steps + 1)
@@ -364,16 +284,13 @@ class TreeRenderer(private val f: Family, private val badge: (depth: Int, male: 
         val r = cardOf(n)
         fill.color = Color.argb(55, 20, 40, 10)
         canvas.drawRoundRect(RectF(r.left, r.top + 8f, r.right, r.bottom + 8f), 34f, 34f, fill)
-        fill.color = when {
-            focus -> Color.rgb(255, 238, 190)
-            p.death.isNotEmpty() -> Color.rgb(233, 231, 224)
-            else -> Color.rgb(255, 252, 241)
-        }
+        fill.color = generationColours[n.generation.coerceAtLeast(0).let { if (it < 3) 0 else 1 + (it - 3) % 6 }]
         canvas.drawRoundRect(r, 34f, 34f, fill)
         line.pathEffect = null
         line.strokeWidth = if (focus || depth != null) 7f else 4f
         line.color = when {
             focus || depth != null -> Color.rgb(217, 140, 40)
+            p.death.isNotEmpty() -> Color.rgb(130, 130, 125)
             p.male -> Color.rgb(62, 108, 148)
             else -> Color.rgb(170, 84, 112)
         }
