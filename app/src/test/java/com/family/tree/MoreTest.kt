@@ -50,4 +50,17 @@ class MoreTest {
         assertEquals(200, n.map { it.column to it.generation }.toSet().size)
         assertEquals(3, n.maxOf { it.generation })
     }
+    @Test fun bottomUpOrderHasParentsBelowChildren() {
+        val family = Family(
+            listOf(Person(1, "root"), Person(2, "child"), Person(3, "grandchild")),
+            links = listOf(ParentChild(1, 2), ParentChild(2, 3))
+        )
+        val nodes = layout(family).associateBy { it.id }
+        val maxGen = nodes.values.maxOf { it.generation }
+        val rootY = maxGen - nodes.getValue(1).generation
+        val childY = maxGen - nodes.getValue(2).generation
+        val grandY = maxGen - nodes.getValue(3).generation
+        assertTrue("root must be lower (larger Y) than child", rootY > childY)
+        assertTrue("child must be lower (larger Y) than grandchild", childY > grandY)
+    }
 }
