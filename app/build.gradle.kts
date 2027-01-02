@@ -1,3 +1,6 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application"); id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose"); id("com.google.devtools.ksp")
@@ -9,7 +12,7 @@ android {
     compileSdk = 36
     defaultConfig { applicationId = "com.family.tree"; minSdk = 26; targetSdk = 36; versionCode = 1; versionName = "1.0" }
     if (keys.exists()) {
-        val p = java.util.Properties().apply { keys.inputStream().use { load(it) } }
+        val p = Properties().apply { FileInputStream(keys).use { load(it) } }
         signingConfigs { create("release") {
             storeFile = rootProject.file(p.getProperty("storeFile")); storePassword = p.getProperty("storePassword")
             keyAlias = p.getProperty("keyAlias"); keyPassword = p.getProperty("keyPassword") } }
