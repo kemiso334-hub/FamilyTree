@@ -40,9 +40,9 @@ jobs:
 
       - name: Generate release keystore
         run: |
-          mkdir -p app/keystore
+          mkdir -p keystore
           keytool -genkeypair \
-            -keystore app/keystore/release.jks \
+            -keystore keystore/release.jks \
             -storepass familytree -keypass familytree \
             -alias familytree-release -keyalg RSA -keysize 2048 -validity 10000 \
             -dname "CN=FamilyTree,O=FamilyTree,C=US" >/dev/null 2>&1
