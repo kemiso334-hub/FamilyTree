@@ -47,7 +47,7 @@ class MoreTest {
         val f = Family((1L..200L).map { Person(it, "p$it") },
             links = (51L..200L).map { ParentChild(it - 50, it) })
         val n = layout(f)
-        assertEquals(200, n.map { it.column to it.generation }.toSet().size)
+        assertEquals(200, n.map { it.column to it.generation + it.lift }.toSet().size)
         assertEquals(3, n.maxOf { it.generation })
     }
     @Test fun bottomUpOrderHasParentsBelowChildren() {

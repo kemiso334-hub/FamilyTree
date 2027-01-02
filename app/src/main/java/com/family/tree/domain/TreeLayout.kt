@@ -1,32 +1,32 @@
 package com.family.tree.domain
 
 /**
- * [column] is the horizontal position (0 = trunk), [generation] grows upward and [lift] raises
- * every other leaf sibling a little, so large families grow up instead of only sideways.
+ * [column] is the horizontal position (0 = trunk). The drawn height is [generation] + [lift]:
+ * branches are stacked upward, so one generation may sit at several heights.
  */
 data class Node(val id: Long, val column: Float, val generation: Int, val lift: Float = 0f)
 
-private const val SPOUSE = 1f   // distance between spouses, in columns
-private const val GAP = 1.22f   // siblings and cousins stand further apart than spouses
-private const val TIGHT = 0.68f // neighbouring leaf siblings may overlap sideways: they differ in height
-private const val LIFT = 0.42f
+private const val SPOUSE = 1f     // distance between spouses, in columns
+private const val GAP = 1.04f     // closest two cards of the same height may stand
+private const val CLEAR = 0.38f   // closest two cards of the same column may stand, in rows
+private const val TRUNK = 0.6f    // free space each side of the stem
+private const val RISE = 0.66f    // first branch above its parents
+private const val BETWEEN = 0.46f // between stacked branches
 
 /** A person together with the spouses of the same generation. */
 private class Unit_(val members: List<Long>, val generation: Int) {
     val children = mutableListOf<Unit_>()
     var parent: Unit_? = null
     var size = 1
-    val isSingleLeaf get() = members.size == 1 && children.isEmpty()
 }
 
-private class Spot(var x: Float, val generation: Int, val lift: Float)
+private class Box(val left: Float, val right: Float, val bottom: Float, val top: Float)
 
-/** True when two cards of the same generation and height would collide. */
+/** [h] is the drawn height in rows; it only has to rise from parent to child. */
+private class Spot(var x: Float, var h: Float, val generation: Int)
+
 private fun collides(placed: Collection<Spot>, moved: List<Spot>, shift: Float) = moved.any { m ->
-    placed.any { p ->
-        p.generation == m.generation &&
-            kotlin.math.abs(p.x - (m.x + shift)) < (if (p.lift == m.lift) GAP else TIGHT) - 0.01f
-    }
+    placed.any { p -> kotlin.math.abs(p.h - m.h) < CLEAR && kotlin.math.abs(p.x - (m.x + shift)) < GAP - 0.01f }
 }
 
 fun layout(f: Family): List<Node> {
@@ -83,42 +83,65 @@ fun layout(f: Family): List<Node> {
     }
     units.sortedByDescending { it.generation }.forEach { u -> u.size = u.members.size + u.children.sumOf { it.size } }
 
-    // tidy layout of one family: children packed side by side, parents centred under them
-    fun place(unit: Unit_, lift: Float): Map<Long, Spot> {
+    // a real tree: every branch takes the lowest free place left, right or above the stem
+    fun place(unit: Unit_, half: Float): Map<Long, Spot> {
         val result = linkedMapOf<Long, Spot>()
-        val ordered = aroundCentre(unit.children.sortedByDescending { it.size })
-        val stagger = ordered.count { it.isSingleLeaf } >= 3
-        var up = false
-        val centres = mutableListOf<Float>()
-        ordered.forEach { child ->
-            val childLift = if (stagger && child.isSingleLeaf) { up = !up; if (up) 0f else LIFT } else 0f
-            val sub = place(child, childLift)
-            val spots = sub.values.toList()
-            // never pass the previous sibling, then move right until nothing collides
-            var shift = if (centres.isEmpty()) 0f else centres.last() + (if (stagger) TIGHT else GAP)
-            while (collides(result.values, spots, shift)) shift += 0.05f
-            spots.forEach { it.x += shift }
-            result.putAll(sub)
-            centres.add(shift)
-        }
-        val mid = if (centres.isEmpty()) 0f else (centres.first() + centres.last()) / 2f
-        result.values.forEach { it.x -= mid }
         unit.members.forEachIndexed { i, id ->
-            result[id] = Spot((i - (unit.members.size - 1) / 2f) * SPOUSE, unit.generation, lift)
+            result[id] = Spot((i - (unit.members.size - 1) / 2f) * SPOUSE, 0f, unit.generation)
+        }
+        val boxes = mutableListOf<Box>()
+        unit.children.sortedByDescending { it.size }.forEach { child ->
+            val sub = place(child, half)
+            val left = sub.values.minOf { it.x }
+            val width = sub.values.maxOf { it.x } - left
+            val height = sub.values.maxOf { it.h }
+            val above = boxes.maxOfOrNull { it.top + BETWEEN } ?: RISE
+            val only = unit.children.size == 1
+            val starts = if (only) listOf(-width / 2) else listOf(TRUNK, -TRUNK - width, -width / 2) +
+                boxes.flatMap { listOf(it.right + GAP, it.left - GAP - width) }
+            val spots = starts.mapNotNull { x ->
+                val onStem = !(x >= TRUNK - 0.001f || x + width <= -TRUNK + 0.001f)
+                if (onStem && kotlin.math.abs(x + width / 2) > 0.01f) return@mapNotNull null
+                var y = if (onStem) above else RISE
+                boxes.sortedBy { it.bottom }.forEach { b ->
+                    if (x < b.right + GAP - 0.01f && x + width > b.left - GAP + 0.01f &&
+                        y < b.top + BETWEEN && y + height > b.bottom - BETWEEN) y = b.top + BETWEEN
+                }
+                x to y
+            }
+            // inside the allowed width first, then as low and as close to the stem as possible
+            val (x, y) = spots.minWith(compareBy<Pair<Float, Float>> { maxOf(-it.first, it.first + width) > half }
+                .thenBy { it.second }.thenBy { maxOf(-it.first, it.first + width) })
+            sub.values.forEach { it.x += x - left; it.h += y }
+            boxes.add(Box(x, x + width, y, y + height))
+            result.putAll(sub)
         }
         return result
     }
 
+    // of several allowed widths keep the one giving a slightly tall, tree-like shape
+    fun shaped(unit: Unit_): Map<Long, Spot> = listOf(1f, 2f, 3f, 5f, 7f, 9f, 11f, 13f, 16f, 20f, 24f, 30f)
+        .map { place(unit, it) }
+        .minBy { tree ->
+            val wide = (tree.values.maxOf { it.x } - tree.values.minOf { it.x } + 1f) * 270f
+            val tall = (tree.values.maxOf { it.h } + 1f) * 500f
+            kotlin.math.abs(kotlin.math.ln(wide / tall / 0.9f))
+        }
+
     val roots = units.filter { it.parent == null }.sortedByDescending { it.size }
     val all = linkedMapOf<Long, Spot>()
-    all.putAll(place(roots.first(), 0f)) // the largest family is the trunk, at column 0
+    all.putAll(shaped(roots.first())) // the largest family is the trunk, at column 0
     var leftNext = true
     roots.drop(1).forEach { root ->
-        val sub = place(root, 0f)
+        val sub = shaped(root)
         val spots = sub.values.toList()
         // stand close to the relative this family married into, on that side of the trunk
         val linked = accepted.firstOrNull { it.parentId in sub && it.childId in all }
         val wanted = linked?.let { all.getValue(it.childId).x } ?: 0f
+        linked?.let { l ->
+            val base = maxOf(0f, all.getValue(l.childId).h - RISE - sub.getValue(l.parentId).h)
+            spots.forEach { it.h += base }
+        }
         val left = if (linked != null && wanted != 0f) wanted < 0f else leftNext.also { leftNext = !leftNext }
         val step = if (left) -0.1f else 0.1f
         var shift = wanted
@@ -126,7 +149,7 @@ fun layout(f: Family): List<Node> {
         spots.forEach { it.x += shift }
         all.putAll(sub)
     }
-    return all.map { (id, s) -> Node(id, s.x, s.generation, s.lift) }
+    return all.map { (id, s) -> Node(id, s.x, s.generation, s.h - s.generation) }
         .sortedWith(compareBy<Node> { it.generation }.thenBy { it.column })
 }
 

@@ -37,7 +37,7 @@ private class Leaf(val x: Float, val y: Float, val angle: Float, val size: Float
 private class Crown(val x: Float, val y: Float, val leaves: List<Leaf>, val fruits: List<Pair<Float, Float>>)
 
 /**
- * Draws the family as a Sidr tree. The same code paints the screen, the PNG and the PDF.
+ * Draws the family as a Sidr tree. The same code paints the screen and the PDF.
  * World coordinates: x = 0 is the trunk, generations grow upward (negative y).
  */
 class TreeRenderer(private val f: Family, private val badge: (depth: Int, male: Boolean) -> String) {
@@ -274,8 +274,9 @@ class TreeRenderer(private val f: Family, private val badge: (depth: Int, male: 
         val start = min(70f, 12f + 8f * sqrt(weight.toFloat()))
         val end = max(7f, start * 0.45f)
         val rise = sy - ey
-        val c1x = sx; val c1y = sy - rise * 0.62f
-        val c2x = ex; val c2y = ey + rise * 0.48f
+        // climb along the stem first, then fork out to the child
+        val c1x = sx; val c1y = sy - rise * 0.75f
+        val c2x = sx + (ex - sx) * 0.3f; val c2y = ey + min(rise * 0.4f, ROW * 0.45f)
         val steps = 18
         val left = ArrayList<Pair<Float, Float>>(steps + 1)
         val right = ArrayList<Pair<Float, Float>>(steps + 1)

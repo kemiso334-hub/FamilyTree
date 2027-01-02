@@ -23,6 +23,6 @@ class RulesTest {
     @Test fun badDate() = assertEquals(Rule.DATE, Rules.person(Person(first = "a", birth = "50")))
     @Test fun layoutNoOverlap() {
         val n = layout(f)
-        assertEquals(n.size, n.map { it.column to it.generation }.toSet().size)
+        assertEquals(n.size, n.map { it.column to it.generation + it.lift }.toSet().size)
     }
 }

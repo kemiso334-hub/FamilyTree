@@ -130,13 +130,6 @@ fun TreeScreen(f: Family, start: Long, open: (Long) -> Unit) {
         }
     }
 
-    val savePng = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
-        if (uri != null) scope.launch {
-            Toast.makeText(context, R.string.saving, Toast.LENGTH_SHORT).show()
-            val ok = withContext(Dispatchers.IO) { runCatching { saveTree(context, f, uri, focus) }.isSuccess }
-            Toast.makeText(context, if (ok) R.string.done else R.string.failed, Toast.LENGTH_SHORT).show()
-        }
-    }
     val savePdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         if (uri != null) scope.launch {
             val ok = withContext(Dispatchers.IO) { runCatching { saveTreePdf(context, f, uri, focus) }.isSuccess }
@@ -149,7 +142,6 @@ fun TreeScreen(f: Family, start: Long, open: (Long) -> Unit) {
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TextButton({ savePng.launch("family_tree.png") }) { Text(stringResource(R.string.image)) }
             TextButton({ savePdf.launch("family_tree.pdf") }) { Text(stringResource(R.string.export_pdf)) }
             TextButton({ fit() }) { Text(stringResource(R.string.reset_view)) }
         }
