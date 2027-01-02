@@ -12,7 +12,8 @@ android {
     compileSdk = 36
     defaultConfig { applicationId = "com.family.tree"; minSdk = 26; targetSdk = 36; versionCode = 1; versionName = "1.0" }
     if (keys.exists()) {
-        val p = Properties().apply { FileInputStream(keys).use { load(it) } }
+        val p = Properties()
+        FileInputStream(keys).use { stream -> p.load(stream) }
         signingConfigs { create("release") {
             storeFile = rootProject.file(p.getProperty("storeFile")); storePassword = p.getProperty("storePassword")
             keyAlias = p.getProperty("keyAlias"); keyPassword = p.getProperty("keyPassword") } }
