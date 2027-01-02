@@ -7,34 +7,36 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import com.family.tree.domain.*
+import kotlin.math.PI
+import kotlin.math.atan2
 
 /**
- * Exports the bottom-up botanical family tree in high resolution (4K+ up to 8K)
- * with memory guards to prevent OutOfMemoryError on constrained devices.
+ * Exports a tall, bottom-up botanical family tree with tapered trunk, flared roots,
+ * foliage canopy, leaf-paired branches, and 4K-8K resolution with memory protection.
  */
 fun saveTree(c: Context, f: Family, uri: Uri) {
     val placed = layout(f).associateBy { it.id }
     if (placed.isEmpty()) return
 
-    val cardW = 300f
-    val cardH = 128f
-    val gapX = 60f
-    val gapY = 140f
+    val cardW = 230f
+    val cardH = 104f
+    val gapX = 28f   // Tighter horizontal spread
+    val gapY = 230f  // Taller vertical growth
     val minColumn = placed.values.minOf { it.column }
     val maxColumn = placed.values.maxOf { it.column }
     val maxGen = placed.values.maxOf { it.generation }
 
-    fun x(id: Long) = (placed.getValue(id).column - minColumn) * (cardW + gapX) + 40f
-    fun y(id: Long) = (maxGen - placed.getValue(id).generation) * (cardH + gapY) + 40f
+    fun x(id: Long) = (placed.getValue(id).column - minColumn) * (cardW + gapX) + 80f
+    fun y(id: Long) = (maxGen - placed.getValue(id).generation) * (cardH + gapY) + 120f
 
-    val w = (maxColumn - minColumn + 1f) * (cardW + gapX) + 80f
-    val h = (maxGen + 1) * (cardH + gapY) + 140f
+    val w = ((maxColumn - minColumn + 1f) * (cardW + gapX) + 160f).coerceAtLeast(1000f)
+    val h = ((maxGen + 1) * (cardH + gapY) + 300f).coerceAtLeast(1400f)
 
-    // Target 4K+ (at least 4096px on longest side, up to 8192px) within safe pixel budget
+    // High-resolution 4K+ export (4096px-8192px on longest side) within safe pixel budget
     val longest = maxOf(w, h)
     var targetMax = maxOf(4096f, longest).coerceAtMost(8192f)
     var scale = targetMax / longest
-    val maxPixels = 48_000_000L // ~192 MB ARGB_8888 ceiling
+    val maxPixels = 48_000_000L
     while ((w * scale).toLong() * (h * scale).toLong() > maxPixels && targetMax > 2048f) {
         targetMax *= 0.85f
         scale = targetMax / longest
@@ -44,79 +46,121 @@ fun saveTree(c: Context, f: Family, uri: Uri) {
     val bmpH = (h * scale).toInt().coerceAtLeast(1)
     val bitmap = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap).apply {
-        drawColor(Color.rgb(250, 249, 244))
+        drawColor(Color.rgb(250, 249, 243))
         scale(scale, scale)
     }
 
-    val branch = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(102, 139, 85); style = Paint.Style.STROKE; strokeWidth = 5f; strokeCap = Paint.Cap.ROUND
-    }
-    val branchAdopted = Paint(branch).apply {
-        pathEffect = DashPathEffect(floatArrayOf(16f, 12f), 0f)
-    }
-    val trunk = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(121, 84, 58); style = Paint.Style.STROKE; strokeWidth = 13f; strokeCap = Paint.Cap.ROUND
-    }
-    val rootPaint = Paint(trunk).apply { strokeWidth = 8f }
-    val leaf = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(124, 158, 101) }
-    val box = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(229, 240, 221); style = Paint.Style.FILL }
-    val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(102, 139, 85); style = Paint.Style.STROKE; strokeWidth = 2.5f
-    }
-    val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(35, 48, 34); textSize = 30f
-    }
-    val subPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(80, 96, 78); textSize = 22f
-    }
+    val rootX = (0f - minColumn) * (cardW + gapX) + cardW / 2f + 80f
+    val topY = 80f
+    val bottomY = maxGen * (cardH + gapY) + cardH + 170f
 
-    val rootX = (0f - minColumn) * (cardW + gapX) + cardW / 2f + 40f
-    val topY = 40f + cardH / 2f
-    val bottomY = maxGen * (cardH + gapY) + cardH + 90f
+    // 1. Soft foliage canopy behind upper tree
+    val canopyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(46, 128, 172, 102) }
+    val canopyCenterX = placed.keys.map { x(it) + cardW / 2f }.average().toFloat()
+    val canopyCenterY = (topY + bottomY * 0.48f) * 0.5f
+    canvas.drawOval(canopyCenterX - w * 0.42f, canopyCenterY - h * 0.28f, canopyCenterX + w * 0.42f, canopyCenterY + h * 0.28f, canopyPaint)
+    canvas.drawOval(canopyCenterX - w * 0.34f, canopyCenterY - h * 0.18f, canopyCenterX + w * 0.12f, canopyCenterY + h * 0.24f, canopyPaint)
+    canvas.drawOval(canopyCenterX - w * 0.12f, canopyCenterY - h * 0.18f, canopyCenterX + w * 0.34f, canopyCenterY + h * 0.24f, canopyPaint)
 
-    // Ascending trunk
+    // 2. Tapered organic trunk with gradient shading
+    val baseHalf = 44f
+    val topHalf = 11f
     val trunkPath = Path().apply {
-        moveTo(rootX, bottomY)
+        moveTo(rootX - baseHalf, bottomY)
         cubicTo(
-            rootX - 24f, (topY + bottomY) * 2f / 3f,
-            rootX + 28f, (topY + bottomY) / 3f,
-            rootX, topY
+            rootX - baseHalf * 0.65f, bottomY - (bottomY - topY) * 0.35f,
+            rootX - topHalf * 1.9f, topY + (bottomY - topY) * 0.32f,
+            rootX - topHalf, topY + 28f
+        )
+        lineTo(rootX + topHalf, topY + 28f)
+        cubicTo(
+            rootX + topHalf * 1.9f, topY + (bottomY - topY) * 0.32f,
+            rootX + baseHalf * 0.65f, bottomY - (bottomY - topY) * 0.35f,
+            rootX + baseHalf, bottomY
+        )
+        close()
+    }
+    val trunkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(
+            rootX - baseHalf, 0f, rootX + baseHalf, 0f,
+            intArrayOf(Color.rgb(93, 61, 39), Color.rgb(123, 84, 55), Color.rgb(150, 108, 73), Color.rgb(93, 61, 39)),
+            null, Shader.TileMode.CLAMP
         )
     }
-    canvas.drawPath(trunkPath, trunk)
+    canvas.drawPath(trunkPath, trunkPaint)
 
-    // Botanical roots at the bottom
-    canvas.drawPath(Path().apply {
-        moveTo(rootX, bottomY - 12f)
-        cubicTo(rootX - 40f, bottomY + 18f, rootX - 90f, bottomY + 28f, rootX - 140f, bottomY + 46f)
-    }, rootPaint)
-    canvas.drawPath(Path().apply {
-        moveTo(rootX, bottomY - 12f)
-        cubicTo(rootX + 40f, bottomY + 18f, rootX + 90f, bottomY + 28f, rootX + 140f, bottomY + 46f)
-    }, rootPaint)
-
-    // Parent (bottom) -> Child (top) branches
-    f.links.filter { it.parentId in placed && it.childId in placed }.forEach {
-        val sx = x(it.parentId) + cardW / 2f
-        val sy = y(it.parentId)
-        val ex = x(it.childId) + cardW / 2f
-        val ey = y(it.childId) + cardH
-        val mid = (sy + ey) / 2f
-        val path = Path().apply { moveTo(sx, sy); cubicTo(sx, mid, ex, mid, ex, ey) }
-        canvas.drawPath(path, if (it.adopted) branchAdopted else branch)
-        canvas.drawOval((sx + ex) / 2f - 13f, mid - 12f, (sx + ex) / 2f + 13f, mid, leaf)
+    // 3. Flared organic roots
+    val rootDark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(93, 61, 39); style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
+    }
+    val rootHighlight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(90, 150, 108, 73); style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
+    }
+    listOf(
+        Triple(-1f, 1.0f, 18f), Triple(-0.65f, 0.72f, 13f),
+        Triple(0.0f, 0.45f, 11f), Triple(0.65f, 0.72f, 13f), Triple(1f, 1.0f, 18f)
+    ).forEach { (dir, reach, thickness) ->
+        val rp = Path().apply {
+            moveTo(rootX + dir * 24f, bottomY - 18f)
+            cubicTo(
+                rootX + dir * 95f * reach, bottomY + 18f,
+                rootX + dir * 135f * reach, bottomY + 46f * reach,
+                rootX + dir * 210f * reach, bottomY + 85f * reach
+            )
+        }
+        rootDark.strokeWidth = thickness
+        rootHighlight.strokeWidth = thickness * 0.35f
+        canvas.drawPath(rp, rootDark)
+        canvas.drawPath(rp, rootHighlight)
     }
 
-    // Unions (marriages) with status styling
+    // 4. Tapered branches with paired leaves
+    val leafDark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(107, 142, 83) }
+    val leafLight = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(143, 184, 118) }
+    f.links.filter { it.parentId in placed && it.childId in placed }.forEach { link ->
+        val pGen = placed.getValue(link.parentId).generation
+        val thickness = (12f - pGen * 1.4f).coerceAtLeast(4.5f)
+        val sx = x(link.parentId) + cardW / 2f
+        val sy = y(link.parentId) + 8f
+        val ex = x(link.childId) + cardW / 2f
+        val ey = y(link.childId) + cardH - 8f
+        val path = Path().apply {
+            moveTo(sx, sy)
+            cubicTo(sx, sy - (sy - ey) * 0.55f, ex, ey + (sy - ey) * 0.35f, ex, ey)
+        }
+        val bPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(79, 111, 62); style = Paint.Style.STROKE; strokeWidth = thickness; strokeCap = Paint.Cap.ROUND
+            if (link.adopted) pathEffect = DashPathEffect(floatArrayOf(16f, 12f), 0f)
+        }
+        canvas.drawPath(path, bPaint)
+        if (!link.adopted) {
+            val hPaint = Paint(bPaint).apply { color = Color.argb(165, 107, 142, 83); strokeWidth = thickness * 0.45f }
+            canvas.drawPath(path, hPaint)
+        }
+
+        val midX = (sx + ex) / 2f
+        val midY = (sy + ey) / 2f
+        val angle = atan2(ey - sy, ex - sx) * (180f / PI.toFloat())
+        for (side in listOf(-1f, 1f)) {
+            canvas.save()
+            canvas.translate(midX, midY)
+            canvas.rotate(angle + side * 42f)
+            val lp = Path().apply {
+                moveTo(0f, 0f); quadTo(12f, -10f, 26f, 0f); quadTo(12f, 10f, 0f, 0f); close()
+            }
+            canvas.drawPath(lp, if (side > 0) leafDark else leafLight)
+            canvas.restore()
+        }
+    }
+
+    // 5. Unions (marriages)
     f.unions.filter { it.husbandId in placed && it.wifeId in placed }.forEach { u ->
         val sx = x(u.husbandId) + cardW / 2f
         val sy = y(u.husbandId) + cardH / 2f
         val ex = x(u.wifeId) + cardW / 2f
         val ey = y(u.wifeId) + cardH / 2f
-        val marriagePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 4f
-            strokeCap = Paint.Cap.ROUND
+        val mPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = 4f; strokeCap = Paint.Cap.ROUND
             color = when (u.status) {
                 Status.MARRIED -> Color.rgb(180, 122, 69)
                 Status.DIVORCED -> Color.rgb(166, 75, 75)
@@ -124,18 +168,27 @@ fun saveTree(c: Context, f: Family, uri: Uri) {
             }
             if (u.status != Status.MARRIED) pathEffect = DashPathEffect(floatArrayOf(12f, 8f), 0f)
         }
-        canvas.drawPath(Path().apply { moveTo(sx, sy); cubicTo(sx, sy - 18f, ex, ey - 18f, ex, ey) }, marriagePaint)
+        canvas.drawPath(Path().apply { moveTo(sx, sy); cubicTo(sx, sy - 22f, ex, ey - 22f, ex, ey) }, mPaint)
     }
 
-    // Cards with wrapped multi-line name + optional years
+    // 6. Soft botanical person cards with shadows
+    val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(30, 0, 0, 0) }
+    val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(243, 247, 236) }
+    val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(79, 111, 62); style = Paint.Style.STROKE; strokeWidth = 2f
+    }
+    val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(35, 48, 34); textSize = 26f }
+    val subPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(80, 96, 78); textSize = 20f; textAlign = Paint.Align.CENTER }
+
     f.people.filter { it.id in placed }.forEach { person ->
         val left = x(person.id)
         val top = y(person.id)
+        canvas.drawRoundRect(RectF(left, top + 6f, left + cardW, top + cardH + 6f), 32f, 32f, shadowPaint)
         val rect = RectF(left, top, left + cardW, top + cardH)
-        canvas.drawRoundRect(rect, 42f, 42f, box)
-        canvas.drawRoundRect(rect, 42f, 42f, border)
+        canvas.drawRoundRect(rect, 32f, 32f, boxPaint)
+        canvas.drawRoundRect(rect, 32f, 32f, borderPaint)
 
-        val maxTextW = (cardW - 28f).toInt()
+        val maxTextW = (cardW - 22f).toInt()
         val nameLayout = StaticLayout.Builder.obtain(person.name, 0, person.name.length, textPaint, maxTextW)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
             .setMaxLines(2)
@@ -143,16 +196,15 @@ fun saveTree(c: Context, f: Family, uri: Uri) {
             .build()
 
         val years = listOf(person.birth.take(4), person.death.take(4)).filter { it.isNotEmpty() }.joinToString(" - ")
-        val subH = if (years.isNotEmpty()) 26f else 0f
+        val subH = if (years.isNotEmpty()) 24f else 0f
         val totalH = nameLayout.height + subH
         val startY = top + (cardH - totalH) / 2f
 
         canvas.save()
-        canvas.translate(left + 14f, startY)
+        canvas.translate(left + 11f, startY)
         nameLayout.draw(canvas)
         if (years.isNotEmpty()) {
-            subPaint.textAlign = Paint.Align.CENTER
-            canvas.drawText(years, maxTextW / 2f, nameLayout.height + 20f, subPaint)
+            canvas.drawText(years, maxTextW / 2f, nameLayout.height + 18f, subPaint)
         }
         canvas.restore()
     }
