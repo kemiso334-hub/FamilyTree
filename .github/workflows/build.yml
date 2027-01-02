@@ -32,6 +32,12 @@ jobs:
         run: |
           printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
 
+      - name: Install Gradle 8.13
+        run: |
+          wget -q https://services.gradle.org/distributions/gradle-8.13-bin.zip -O "$RUNNER_TEMP/gradle.zip"
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$HOME"
+          echo "$HOME/gradle-8.13/bin" >> $GITHUB_PATH
+
       - name: Generate release keystore
         run: |
           mkdir -p app/keystore
@@ -44,7 +50,6 @@ jobs:
 
       - name: Build Release APK
         run: |
-          chmod +x gradlew 2>/dev/null || true
           gradle :app:assembleRelease --no-daemon
 
       - name: Build Release AAB
