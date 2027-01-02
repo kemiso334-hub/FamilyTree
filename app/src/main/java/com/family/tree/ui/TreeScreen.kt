@@ -32,10 +32,23 @@ import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.atan2
 
-private const val W = 230f
-private const val H = 104f
-private const val GAP_X = 28f   // Tighter horizontal spacing so the tree looks tall & stately
-private const val GAP_Y = 230f  // Taller vertical rise between generations
+private const val W = 240f
+private const val H = 112f
+private const val GAP_X = 48f
+private const val GAP_Y = 320f // Extra vertical rise so branches separate clearly
+
+internal fun ancestorChain(f: Family, startId: Long): Set<Long> {
+    val result = linkedSetOf<Long>()
+    val queue = ArrayDeque<Long>()
+    queue.add(startId)
+    while (queue.isNotEmpty()) {
+        val cur = queue.removeFirst()
+        f.links.filter { it.childId == cur }.forEach { link ->
+            if (result.add(link.parentId)) queue.add(link.parentId)
+        }
+    }
+    return result
+}
 
 @Composable
 fun TreeScreen(f: Family, start: Long, open: (Long) -> Unit) {
@@ -46,6 +59,7 @@ fun TreeScreen(f: Family, start: Long, open: (Long) -> Unit) {
     }
 
     var focus by remember { mutableLongStateOf(start) }
+    val ancestors = remember(f, focus) { ancestorChain(f, focus) }
     var scale by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     var size by remember { mutableStateOf(IntSize.Zero) }
@@ -58,10 +72,10 @@ fun TreeScreen(f: Family, start: Long, open: (Long) -> Unit) {
             val display = if (years.isNotEmpty()) "${p.name}\n$years" else p.name
             p.id to measurer.measure(
                 display,
-                TextStyle(color = Color(0xFF233022), fontSize = 13.sp, lineHeight = 16.sp),
+                TextStyle(color = Color(0xFF1F2D1E), fontSize = 13.sp, lineHeight = 16.sp),
                 TextOverflow.Ellipsis,
                 maxLines = 3,
-                constraints = Constraints(maxWidth = W.toInt() - 22)
+                constraints = Constraints(maxWidth = W.toInt() - 24)
             )
         }
     }
@@ -78,9 +92,15 @@ fun TreeScreen(f: Family, start: Long, open: (Long) -> Unit) {
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+    val savePng = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
         if (uri != null) scope.launch {
-            val ok = withContext(Dispatchers.IO) { runCatching { saveTree(context, f, uri) }.isSuccess }
+            val ok = withContext(Dispatchers.IO) { runCatching { saveTree(context, f, uri, focus) }.isSuccess }
+            Toast.makeText(context, if (ok) R.string.done else R.string.failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+    val savePdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) scope.launch {
+            val ok = withContext(Dispatchers.IO) { runCatching { saveTreePdf(context, f, uri, focus) }.isSuccess }
             Toast.makeText(context, if (ok) R.string.done else R.string.failed, Toast.LENGTH_SHORT).show()
         }
     }
@@ -90,7 +110,8 @@ fun TreeScreen(f: Family, start: Long, open: (Long) -> Unit) {
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TextButton({ save.launch("tree_4k.png") }) { Text(stringResource(R.string.image)) }
+            TextButton({ savePng.launch("tree_4k.png") }) { Text(stringResource(R.string.image)) }
+            TextButton({ savePdf.launch("family_tree.pdf") }) { Text("تصدير PDF") }
             TextButton({ recenter(start, resetScale = true) }) { Text("إعادة الضبط") }
         }
         Canvas(
@@ -114,35 +135,25 @@ fun TreeScreen(f: Family, start: Long, open: (Long) -> Unit) {
             withTransform({ translate(pan.x, pan.y); scale(scale, scale, Offset.Zero) }) {
                 val rootX = W / 2f
                 val topY = 0f
-                val bottomY = maxGen * (H + GAP_Y) + H + 110f
+                val bottomY = maxGen * (H + GAP_Y) + H + 130f
 
-                // Soft painted foliage canopy halo behind the upper generations
-                val canopyCenter = Offset(
-                    nodes.values.map { pos(it.id).x + W / 2f }.average().toFloat().takeIf { !it.isNaN() } ?: rootX,
-                    (topY + bottomY * 0.48f) * 0.5f
-                )
+                // Soft foliage canopy behind upper generations
+                val canopyPaintColor = Color(0x2878A45F)
                 val minX = nodes.values.minOfOrNull { pos(it.id).x } ?: 0f
                 val maxX = nodes.values.maxOfOrNull { pos(it.id).x + W } ?: W
-                val canopyW = (maxX - minX + 260f).coerceAtLeast(480f)
-                val canopyH = (bottomY - topY).coerceAtLeast(520f)
-                val canopyOffsets = listOf(
-                    Offset(0f, -canopyH * 0.08f) to Size(canopyW * 0.85f, canopyH * 0.62f),
-                    Offset(-canopyW * 0.22f, canopyH * 0.02f) to Size(canopyW * 0.62f, canopyH * 0.52f),
-                    Offset(canopyW * 0.22f, canopyH * 0.02f) to Size(canopyW * 0.62f, canopyH * 0.52f)
+                val canopyCenterX = ((minX + maxX) / 2f)
+                val canopyCenterY = (topY + bottomY * 0.45f) * 0.5f
+                drawOval(
+                    canopyPaintColor,
+                    topLeft = Offset(canopyCenterX - (maxX - minX + 340f) / 2f, canopyCenterY - (bottomY * 0.34f)),
+                    size = Size((maxX - minX + 340f).coerceAtLeast(520f), (bottomY * 0.68f).coerceAtLeast(560f))
                 )
-                canopyOffsets.forEachIndexed { idx, (off, sz) ->
-                    drawOval(
-                        color = if (idx == 0) Color(0x308FB876) else Color(0x2878A45F),
-                        topLeft = canopyCenter + off - Offset(sz.width / 2f, sz.height / 2f),
-                        size = sz
-                    )
-                }
 
-                // Organic tapered trunk ascending from root at bottom
+                // Tapered trunk rising from bottom roots
                 val trunkDark = Color(0xFF5D3D27)
                 val trunkMid = Color(0xFF7B5437)
                 val trunkLight = Color(0xFF966C49)
-                val baseHalf = 44f
+                val baseHalf = 46f
                 val topHalf = 11f
                 val trunkShape = Path().apply {
                     moveTo(rootX - baseHalf, bottomY)
@@ -168,75 +179,81 @@ fun TreeScreen(f: Family, start: Long, open: (Long) -> Unit) {
                     )
                 )
 
-                // Deep flared organic roots anchoring the tree
-                val rootDefs = listOf(
-                    Triple(-1f, 1.0f, 18f),
-                    Triple(-0.65f, 0.72f, 13f),
-                    Triple(0.0f, 0.45f, 11f),
-                    Triple(0.65f, 0.72f, 13f),
-                    Triple(1f, 1.0f, 18f)
-                )
-                rootDefs.forEach { (dir, reach, thickness) ->
-                    val endX = rootX + dir * 210f * reach
-                    val endY = bottomY + 85f * reach
+                // Deep flared roots
+                listOf(
+                    Triple(-1f, 1.0f, 18f), Triple(-0.65f, 0.72f, 13f),
+                    Triple(0.0f, 0.45f, 11f), Triple(0.65f, 0.72f, 13f), Triple(1f, 1.0f, 18f)
+                ).forEach { (dir, reach, thickness) ->
                     val rootPath = Path().apply {
                         moveTo(rootX + dir * 24f, bottomY - 18f)
                         cubicTo(
                             rootX + dir * 95f * reach, bottomY + 18f,
                             rootX + dir * 135f * reach, bottomY + 46f * reach,
-                            endX, endY
+                            rootX + dir * 210f * reach, bottomY + 85f * reach
                         )
                     }
                     drawPath(rootPath, trunkDark.copy(alpha = 0.88f), style = Stroke(width = thickness, cap = StrokeCap.Round))
-                    drawPath(rootPath, trunkLight.copy(alpha = 0.35f), style = Stroke(width = thickness * 0.35f, cap = StrokeCap.Round))
                 }
 
-                // Parent (bottom) -> Child (top) tapered organic branches with leaves
+                // Parent (bottom) -> Child (top) branches with lineage highlighting
+                val ancestorColor = Color(0xFFD9822B)
                 val branchDark = Color(0xFF4F6F3E)
                 val branchMid = Color(0xFF6B8E53)
                 val leafLight = Color(0xFF8FB876)
+
                 val validLinks = f.links.filter { it.parentId in nodes && it.childId in nodes }
                 validLinks.forEach { link ->
+                    val onLineage = (link.parentId in ancestors || link.parentId == focus) &&
+                        (link.childId in ancestors || link.childId == focus)
                     val pGen = nodes.getValue(link.parentId).generation
-                    val thickness = (12f - pGen * 1.4f).coerceAtLeast(4.5f)
-                    val parent = pos(link.parentId) + Offset(W / 2f, 8f)
-                    val child = pos(link.childId) + Offset(W / 2f, H - 8f)
-                    val ctrl1 = Offset(parent.x, parent.y - (parent.y - child.y) * 0.55f)
-                    val ctrl2 = Offset(child.x, child.y + (parent.y - child.y) * 0.35f)
+                    val thickness = if (onLineage) 10f else (10f - pGen * 1.1f).coerceAtLeast(4.5f)
+                    val parent = pos(link.parentId) + Offset(W / 2f, 6f)
+                    val child = pos(link.childId) + Offset(W / 2f, H - 6f)
+
+                    // Offset horizontal control slightly per child index to reduce visual tangling
+                    val spread = ((link.childId % 3L) - 1L) * 26f
+                    val ctrl1 = Offset(parent.x + spread, parent.y - (parent.y - child.y) * 0.62f)
+                    val ctrl2 = Offset(child.x - spread * 0.5f, child.y + (parent.y - child.y) * 0.28f)
                     val branch = Path().apply {
                         moveTo(parent.x, parent.y)
                         cubicTo(ctrl1.x, ctrl1.y, ctrl2.x, ctrl2.y, child.x, child.y)
                     }
+                    val strokeColor = if (onLineage) ancestorColor else branchDark.copy(alpha = 0.88f)
                     val stroke = if (link.adopted) {
                         Stroke(width = thickness, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(16f, 12f)))
                     } else {
                         Stroke(width = thickness, cap = StrokeCap.Round)
                     }
-                    drawPath(branch, branchDark.copy(alpha = 0.9f), style = stroke)
-                    if (!link.adopted) {
-                        drawPath(branch, branchMid.copy(alpha = 0.65f), style = Stroke(width = thickness * 0.45f, cap = StrokeCap.Round))
+                    drawPath(branch, strokeColor, style = stroke)
+
+                    // Small directional marker near child card bottom so parent->child is obvious
+                    val angle = atan2(child.y - ctrl2.y, child.x - ctrl2.x) * (180f / PI.toFloat())
+                    withTransform({
+                        translate(child.x, child.y)
+                        rotate(angle + 90f, Offset.Zero)
+                    }) {
+                        val tri = Path().apply {
+                            moveTo(0f, -10f); lineTo(-7f, 4f); lineTo(7f, 4f); close()
+                        }
+                        drawPath(tri, strokeColor)
                     }
 
-                    // Draw small paired leaves along the branch
+                    // Paired leaves on branch
                     val mid = Offset((parent.x + child.x) / 2f, (parent.y + child.y) / 2f)
-                    val angle = atan2(child.y - parent.y, child.x - parent.x) * (180f / PI.toFloat())
                     for (side in listOf(-1f, 1f)) {
                         withTransform({
                             translate(mid.x, mid.y)
                             rotate(angle + side * 42f, Offset.Zero)
                         }) {
                             val leafPath = Path().apply {
-                                moveTo(0f, 0f)
-                                quadraticBezierTo(12f, -10f, 26f, 0f)
-                                quadraticBezierTo(12f, 10f, 0f, 0f)
-                                close()
+                                moveTo(0f, 0f); quadraticBezierTo(12f, -10f, 26f, 0f); quadraticBezierTo(12f, 10f, 0f, 0f); close()
                             }
-                            drawPath(leafPath, if (side > 0) branchMid else leafLight)
+                            drawPath(leafPath, if (onLineage) Color(0xFFF2B866) else if (side > 0) branchMid else leafLight)
                         }
                     }
                 }
 
-                // Unions (marriages) with status styling
+                // Unions (marriages)
                 f.unions.filter { it.husbandId in nodes && it.wifeId in nodes }.forEach { u ->
                     val a = pos(u.husbandId) + Offset(W / 2f, H / 2f)
                     val b = pos(u.wifeId) + Offset(W / 2f, H / 2f)
@@ -257,15 +274,30 @@ fun TreeScreen(f: Family, start: Long, open: (Long) -> Unit) {
                     drawPath(marriage, mColor, style = mStroke)
                 }
 
-                // Person cards shaped like soft botanical leaf plaques
+                // Person cards with distinct highlight for selected person & full ancestor chain
                 nodes.keys.forEach { id ->
                     val at = pos(id)
-                    val fill = if (id == focus) Color(0xFFD0E7C0) else Color(0xFFF3F7EC)
-                    val borderC = if (id == focus) Color(0xFF3E6330) else branchDark
-                    // Subtle drop shadow
+                    val isFocus = id == focus
+                    val isAncestor = id in ancestors
+                    val fill = when {
+                        isFocus -> Color(0xFFD0E7C0)
+                        isAncestor -> Color(0xFFFFE6C2)
+                        else -> Color(0xFFF3F7EC)
+                    }
+                    val borderC = when {
+                        isFocus -> Color(0xFF2F5E24)
+                        isAncestor -> ancestorColor
+                        else -> branchDark
+                    }
                     drawRoundRect(Color(0x1E000000), at + Offset(0f, 6f), Size(W, H), CornerRadius(32f))
                     drawRoundRect(fill, at, Size(W, H), CornerRadius(32f))
-                    drawRoundRect(borderC.copy(alpha = .9f), at, Size(W, H), CornerRadius(32f), style = Stroke(width = if (id == focus) 3.5f else 2f))
+                    drawRoundRect(
+                        borderC.copy(alpha = 0.95f),
+                        at,
+                        Size(W, H),
+                        CornerRadius(32f),
+                        style = Stroke(width = if (isFocus || isAncestor) 4f else 2f)
+                    )
                     labels[id]?.let {
                         drawText(it, topLeft = at + Offset((W - it.size.width) / 2f, (H - it.size.height) / 2f))
                     }
