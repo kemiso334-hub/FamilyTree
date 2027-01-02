@@ -36,7 +36,7 @@
 <string name="NAME">الاسم الأول مطلوب</string>
 <string name="DATE">تاريخ غير صالح</string>
 <string name="SELF">لا يمكن ربط الشخص بنفسه</string>
-<string name="CYCLE">لا يمكن أن يكون الشخص سلفاً لنفسه</string>
+<string name="CYCLE">لا يمكن أن يكون الشخص جدّاً لنفسه</string>
 <string name="PARENT">يوجد أب/أم بيولوجي مسبقاً</string>
 <string name="DUPLICATE">العلاقة موجودة مسبقاً</string>
 <string name="GENDER">الجنس لا يناسب العلاقة</string>
@@ -75,9 +75,10 @@
 <string name="rel_grand_f">جدة</string>
 <string name="rel_great_grand_m">جد ثاني</string>
 <string name="rel_great_grand_f">جدة ثانية</string>
-<string name="rel_ancestor_m">سلف (%1$d)</string>
-<string name="rel_ancestor_f">سلفة (%1$d)</string>
+<string name="rel_ancestor_m">جد %1$d</string>
+<string name="rel_ancestor_f">جدة %1$d</string>
 <string name="rel_third_grand_m">جد ثالث</string>
 <string name="rel_third_grand_f">جدة ثالثة</string>
 <string name="birth_order">تاريخ ميلاد الوالد يجب أن يسبق ميلاد الابن</string>
+<string name="saving">جارٍ حفظ الصورة…</string>
 </resources>

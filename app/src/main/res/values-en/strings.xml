@@ -75,9 +75,10 @@
 <string name="rel_grand_f">Grandmother</string>
 <string name="rel_great_grand_m">Great-grandfather</string>
 <string name="rel_great_grand_f">Great-grandmother</string>
-<string name="rel_ancestor_m">Ancestor (%1$d)</string>
-<string name="rel_ancestor_f">Ancestor (%1$d)</string>
+<string name="rel_ancestor_m">Ancestor %1$d</string>
+<string name="rel_ancestor_f">Ancestor %1$d</string>
 <string name="rel_third_grand_m">2nd great-grandfather</string>
 <string name="rel_third_grand_f">2nd great-grandmother</string>
 <string name="birth_order">A parent must be born before the child</string>
+<string name="saving">Saving the image…</string>
 </resources>

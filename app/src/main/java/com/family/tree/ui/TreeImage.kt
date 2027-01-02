@@ -3,12 +3,12 @@ package com.family.tree.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import com.family.tree.R
 import com.family.tree.domain.Family
 import kotlin.math.min
-import kotlin.math.sqrt
 
 internal fun treeRenderer(c: Context, f: Family) = TreeRenderer(f) { depth, male ->
     c.getString(
@@ -19,29 +19,44 @@ internal fun treeRenderer(c: Context, f: Family) = TreeRenderer(f) { depth, male
             4 -> if (male) R.string.rel_third_grand_m else R.string.rel_third_grand_f
             else -> if (male) R.string.rel_ancestor_m else R.string.rel_ancestor_f
         },
-        depth
+        depth - 1
     )
 }
 
+/** Pixels per drawing unit in the saved image: the same for a small family and a huge one. */
+private const val PNG_SCALE = 2f
+private const val STRIP = 256
+
+/** The picture is drawn and compressed one strip at a time, so its size is not limited by memory. */
 fun saveTree(c: Context, f: Family, uri: Uri, focusId: Long = 0L) {
     val tree = treeRenderer(c, f)
-    if (tree.isEmpty) return
+    check(!tree.isEmpty) { "Nothing to export" }
     val area = tree.bounds
-    // up to 8192 px on the long side and 24 megapixels, to stay within phone memory
-    val scale = min(min(2f, 8192f / maxOf(area.width(), area.height())), sqrt(24_000_000f / (area.width() * area.height())))
-    val bitmap = Bitmap.createBitmap(
-        (area.width() * scale).toInt().coerceAtLeast(1),
-        (area.height() * scale).toInt().coerceAtLeast(1),
-        Bitmap.Config.ARGB_8888
-    )
-    val canvas = Canvas(bitmap)
-    canvas.scale(scale, scale)
-    canvas.translate(-area.left, -area.top)
-    tree.draw(canvas, focusId)
+    val width = (area.width() * PNG_SCALE).toInt().coerceAtLeast(1)
+    val height = (area.height() * PNG_SCALE).toInt().coerceAtLeast(1)
+    val strip = Bitmap.createBitmap(width, STRIP, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(strip)
+    val pixels = IntArray(width)
     c.contentResolver.openOutputStream(uri, "wt")!!.use { output ->
-        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) { "PNG export failed" }
+        PngWriter(output.buffered(), width, height).use { png ->
+            var top = 0
+            while (top < height) {
+                canvas.save()
+                canvas.translate(0f, -top.toFloat())
+                canvas.scale(PNG_SCALE, PNG_SCALE)
+                canvas.translate(-area.left, -area.top)
+                tree.draw(canvas, focusId, RectF(area.left, area.top + top / PNG_SCALE,
+                    area.right, area.top + (top + STRIP) / PNG_SCALE))
+                canvas.restore()
+                for (row in 0 until min(STRIP, height - top)) {
+                    strip.getPixels(pixels, 0, width, 0, row, width, 1)
+                    png.row(pixels)
+                }
+                top += STRIP
+            }
+        }
     }
-    bitmap.recycle()
+    strip.recycle()
 }
 
 fun saveTreePdf(c: Context, f: Family, uri: Uri, focusId: Long = 0L) {
