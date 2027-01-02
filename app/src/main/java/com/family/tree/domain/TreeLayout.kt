@@ -1,132 +1,140 @@
 package com.family.tree.domain
 
-data class Node(val id: Long, val column: Float, val generation: Int)
-
 /**
- * Bottom-up subtree layout for family trees:
- * - Generations increase upward (0 = oldest ancestor at bottom, maxGen = youngest at top).
- * - Each parent/union acts as a local anchor so children cluster cleanly above their
- *   own parents instead of spreading into one giant flat ribbon.
- * - Subtrees are shifted horizontally so sibling branches never overlap.
+ * [column] is the horizontal position (0 = trunk), [generation] grows upward and [lift] raises
+ * every other leaf sibling a little, so large families grow up instead of only sideways.
  */
+data class Node(val id: Long, val column: Float, val generation: Int, val lift: Float = 0f)
+
+private const val SPOUSE = 1f   // distance between spouses, in columns
+private const val GAP = 1.22f   // siblings and cousins stand further apart than spouses
+private const val TIGHT = 0.68f // neighbouring leaf siblings may overlap sideways: they differ in height
+private const val LIFT = 0.42f
+
+/** A person together with the spouses of the same generation. */
+private class Unit_(val members: List<Long>, val generation: Int) {
+    val children = mutableListOf<Unit_>()
+    var parent: Unit_? = null
+    var size = 1
+    val isSingleLeaf get() = members.size == 1 && children.isEmpty()
+}
+
+private class Spot(var x: Float, val generation: Int, val lift: Float)
+
+/** True when two cards of the same generation and height would collide. */
+private fun collides(placed: Collection<Spot>, moved: List<Spot>, shift: Float) = moved.any { m ->
+    placed.any { p ->
+        p.generation == m.generation &&
+            kotlin.math.abs(p.x - (m.x + shift)) < (if (p.lift == m.lift) GAP else TIGHT) - 0.01f
+    }
+}
+
 fun layout(f: Family): List<Node> {
     if (f.people.isEmpty()) return emptyList()
     val ids = f.people.mapTo(linkedSetOf()) { it.id }
-    val validLinks = f.links.filter { it.parentId in ids && it.childId in ids && it.parentId != it.childId }
+    // ignore broken or circular links instead of failing
     val accepted = mutableListOf<ParentChild>()
-    val adjacency = ids.associateWith { mutableListOf<Long>() }
-
+    val below = mutableMapOf<Long, MutableList<Long>>()
     fun reaches(from: Long, target: Long): Boolean {
         val seen = mutableSetOf<Long>()
-        val queue = ArrayDeque<Long>()
-        queue.add(from)
-        while (queue.isNotEmpty()) {
-            val current = queue.removeFirst()
+        val todo = ArrayDeque<Long>()
+        todo.add(from)
+        while (todo.isNotEmpty()) {
+            val current = todo.removeFirst()
             if (current == target) return true
-            if (seen.add(current)) adjacency[current].orEmpty().forEach(queue::add)
+            if (seen.add(current)) below[current]?.let(todo::addAll)
         }
         return false
     }
-    validLinks.forEach { edge ->
-        if (!reaches(edge.childId, edge.parentId)) {
-            accepted += edge
-            adjacency.getValue(edge.parentId).add(edge.childId)
+    f.links.forEach {
+        if (it.parentId in ids && it.childId in ids && it.parentId != it.childId && !reaches(it.childId, it.parentId)) {
+            accepted += it
+            below.getOrPut(it.parentId) { mutableListOf() }.add(it.childId)
         }
     }
-
     val unions = f.unions.filter { it.husbandId in ids && it.wifeId in ids }
     val generation = generations(ids, accepted, unions)
 
-    val childrenMap = accepted.groupBy({ it.parentId }, { it.childId })
-    val parentsMap = accepted.groupBy({ it.childId }, { it.parentId })
-    val spouseMap = mutableMapOf<Long, MutableList<Long>>()
+    // couples of the same generation share a unit
+    val key = ids.associateWith { it }.toMutableMap()
     unions.forEach { u ->
-        spouseMap.getOrPut(u.husbandId) { mutableListOf() }.add(u.wifeId)
-        spouseMap.getOrPut(u.wifeId) { mutableListOf() }.add(u.husbandId)
+        val a = key.getValue(u.husbandId)
+        val b = key.getValue(u.wifeId)
+        if (a != b && generation.getValue(u.husbandId) == generation.getValue(u.wifeId))
+            ids.forEach { if (key[it] == b) key[it] = a }
     }
+    val units = ids.groupBy { key.getValue(it) }.values.map { members ->
+        // the person with most spouses stands in the middle, spouses alternate around
+        val hub = members.maxByOrNull { id -> unions.count { it.husbandId == id || it.wifeId == id } }!!
+        Unit_(aroundCentre(listOf(hub) + (members - hub)), generation.getValue(hub))
+    }
+    val unitOf = units.flatMap { u -> u.members.map { it to u } }.toMap()
 
-    // Choose roots: people with no accepted parents, preferring lowest generation
-    val roots = ids.filter { parentsMap[it].isNullOrEmpty() }
-        .sortedWith(compareBy<Long> { generation.getValue(it) }.thenBy { f.byId[it]?.name.orEmpty().lowercase() }.thenBy { it })
-        .ifEmpty { ids.sortedBy { generation.getValue(it) } }
+    // one primary parent unit each: the side with the deeper known ancestry
+    val parents = accepted.groupBy({ it.childId }, { it.parentId })
+    val depth = mutableMapOf<Long, Int>()
+    ids.sortedBy { generation.getValue(it) }.forEach { id ->
+        depth[id] = parents[id].orEmpty().maxOfOrNull { (depth[it] ?: 0) + 1 } ?: 0
+    }
+    units.forEach { unit ->
+        val blood = unit.members.filter { !parents[it].isNullOrEmpty() }.maxByOrNull { depth.getValue(it) } ?: return@forEach
+        val parent = parents.getValue(blood).map { unitOf.getValue(it) }.firstOrNull { it.generation < unit.generation }
+        if (parent != null) { unit.parent = parent; parent.children.add(unit) }
+    }
+    units.sortedByDescending { it.generation }.forEach { u -> u.size = u.members.size + u.children.sumOf { it.size } }
 
-    val placed = mutableMapOf<Long, Node>()
-    val occupiedByGen = mutableMapOf<Int, MutableList<Float>>()
-    val minSpacing = 1.35f
-
-    fun reserve(col: Float, gen: Int): Float {
-        val list = occupiedByGen.getOrPut(gen) { mutableListOf() }
-        var candidate = col
-        var moved = true
-        while (moved) {
-            moved = false
-            for (existing in list) {
-                // Tolerance is required: (existing + minSpacing) - existing can round to slightly
-                // less than minSpacing, which would repeat the same step forever.
-                if (kotlin.math.abs(existing - candidate) < minSpacing - 0.01f) {
-                    candidate = existing + minSpacing
-                    moved = true
-                }
-            }
+    // tidy layout of one family: children packed side by side, parents centred under them
+    fun place(unit: Unit_, lift: Float): Map<Long, Spot> {
+        val result = linkedMapOf<Long, Spot>()
+        val ordered = aroundCentre(unit.children.sortedByDescending { it.size })
+        val stagger = ordered.count { it.isSingleLeaf } >= 3
+        var up = false
+        val centres = mutableListOf<Float>()
+        ordered.forEach { child ->
+            val childLift = if (stagger && child.isSingleLeaf) { up = !up; if (up) 0f else LIFT } else 0f
+            val sub = place(child, childLift)
+            val spots = sub.values.toList()
+            // never pass the previous sibling, then move right until nothing collides
+            var shift = if (centres.isEmpty()) 0f else centres.last() + (if (stagger) TIGHT else GAP)
+            while (collides(result.values, spots, shift)) shift += 0.05f
+            spots.forEach { it.x += shift }
+            result.putAll(sub)
+            centres.add(shift)
         }
-        list.add(candidate)
-        return candidate
-    }
-
-    val visited = mutableSetOf<Long>()
-
-    fun placeSubtree(id: Long, desiredCol: Float) {
-        if (id in placed) return
-        visited.add(id)
-        val gen = generation.getValue(id)
-        val spouses = spouseMap[id].orEmpty().filter { it !in placed && generation.getValue(it) == gen }
-
-        val groupCount = 1 + spouses.size
-        val startCol = desiredCol - (groupCount - 1) * 0.5f
-        val mainCol = reserve(startCol, gen)
-        placed[id] = Node(id, mainCol, gen)
-        spouses.forEachIndexed { idx, sp ->
-            val spCol = reserve(mainCol + (idx + 1) * 1.15f, gen)
-            placed[sp] = Node(sp, spCol, gen)
-            visited.add(sp)
+        val mid = if (centres.isEmpty()) 0f else (centres.first() + centres.last()) / 2f
+        result.values.forEach { it.x -= mid }
+        unit.members.forEachIndexed { i, id ->
+            result[id] = Spot((i - (unit.members.size - 1) / 2f) * SPOUSE, unit.generation, lift)
         }
-
-        val kids = (childrenMap[id].orEmpty() + spouses.flatMap { childrenMap[it].orEmpty() })
-            .distinct()
-            .filter { it !in placed }
-            .sortedWith(compareBy<Long> { f.byId[it]?.name.orEmpty().lowercase() }.thenBy { it })
-
-        if (kids.isNotEmpty()) {
-            val center = placed.values.filter { it.id == id || it.id in spouses }.map { it.column }.average().toFloat()
-            val span = (kids.size - 1) * 1.35f
-            kids.forEachIndexed { i, childId ->
-                val childDesired = center - span / 2f + i * 1.35f
-                placeSubtree(childId, childDesired)
-            }
-        }
+        return result
     }
 
-    var rootCursor = 0f
-    roots.forEach { rootId ->
-        if (rootId !in placed) {
-            placeSubtree(rootId, rootCursor)
-            val maxColInGen = occupiedByGen.values.flatten().maxOrNull() ?: rootCursor
-            rootCursor = maxColInGen + 2.6f
-        }
+    val roots = units.filter { it.parent == null }.sortedByDescending { it.size }
+    val all = linkedMapOf<Long, Spot>()
+    all.putAll(place(roots.first(), 0f)) // the largest family is the trunk, at column 0
+    var leftNext = true
+    roots.drop(1).forEach { root ->
+        val sub = place(root, 0f)
+        val spots = sub.values.toList()
+        // stand close to the relative this family married into, on that side of the trunk
+        val linked = accepted.firstOrNull { it.parentId in sub && it.childId in all }
+        val wanted = linked?.let { all.getValue(it.childId).x } ?: 0f
+        val left = if (linked != null && wanted != 0f) wanted < 0f else leftNext.also { leftNext = !leftNext }
+        val step = if (left) -0.1f else 0.1f
+        var shift = wanted
+        while (collides(all.values, spots, shift)) shift += step
+        spots.forEach { it.x += shift }
+        all.putAll(sub)
     }
-
-    // Any disconnected/cyclic leftovers
-    ids.filter { it !in placed }.forEach { id ->
-        val gen = generation.getValue(id)
-        val col = reserve(rootCursor, gen)
-        placed[id] = Node(id, col, gen)
-    }
-
-    // Center the whole tree around column 0
-    val allCols = placed.values.map { it.column }
-    val mid = ((allCols.minOrNull() ?: 0f) + (allCols.maxOrNull() ?: 0f)) / 2f
-    return placed.values.map { it.copy(column = it.column - mid) }
+    return all.map { (id, s) -> Node(id, s.x, s.generation, s.lift) }
         .sortedWith(compareBy<Node> { it.generation }.thenBy { it.column })
+}
+
+/** Puts the first item in the middle and the rest alternately to its right and left. */
+private fun <T> aroundCentre(items: List<T>): List<T> {
+    val result = ArrayDeque<T>()
+    items.forEachIndexed { i, item -> if (i % 2 == 0) result.addFirst(item) else result.addLast(item) }
+    return result.toList()
 }
 
 private fun generations(ids: Set<Long>, links: List<ParentChild>, unions: List<Union>): Map<Long, Int> {
