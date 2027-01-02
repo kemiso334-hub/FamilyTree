@@ -1,7 +1,5 @@
 package com.family.tree.domain
 
-import kotlin.math.max
-
 data class Node(val id: Long, val column: Float, val generation: Int)
 
 /**
@@ -36,24 +34,8 @@ fun layout(f: Family): List<Node> {
         }
     }
 
-    val generation = ids.associateWith { 0 }.toMutableMap()
     val unions = f.unions.filter { it.husbandId in ids && it.wifeId in ids }
-    for (pass in 0 until (ids.size * 2).coerceAtLeast(1)) {
-        var changed = false
-        accepted.forEach { edge ->
-            val wanted = generation.getValue(edge.parentId) + 1
-            if (generation.getValue(edge.childId) < wanted) {
-                generation[edge.childId] = wanted
-                changed = true
-            }
-        }
-        unions.forEach { union ->
-            val wanted = max(generation.getValue(union.husbandId), generation.getValue(union.wifeId))
-            if (generation.getValue(union.husbandId) != wanted) { generation[union.husbandId] = wanted; changed = true }
-            if (generation.getValue(union.wifeId) != wanted) { generation[union.wifeId] = wanted; changed = true }
-        }
-        if (!changed) break
-    }
+    val generation = generations(ids, accepted, unions)
 
     val childrenMap = accepted.groupBy({ it.parentId }, { it.childId })
     val parentsMap = accepted.groupBy({ it.childId }, { it.parentId })
@@ -143,4 +125,61 @@ fun layout(f: Family): List<Node> {
     val mid = ((allCols.minOrNull() ?: 0f) + (allCols.maxOrNull() ?: 0f)) / 2f
     return placed.values.map { it.copy(column = it.column - mid) }
         .sortedWith(compareBy<Node> { it.generation }.thenBy { it.column })
+}
+
+private fun generations(ids: Set<Long>, links: List<ParentChild>, unions: List<Union>): Map<Long, Int> {
+    // Spouses share one unit, unless merging them would make a unit its own ancestor.
+    val unit = ids.associateWith { it }.toMutableMap()
+    fun edges() = links.map { unit.getValue(it.parentId) to unit.getValue(it.childId) }
+    fun reaches(from: Long, to: Long): Boolean {
+        val next = edges().groupBy({ it.first }, { it.second })
+        val seen = mutableSetOf<Long>()
+        val todo = ArrayDeque(next[from].orEmpty())
+        while (todo.isNotEmpty()) {
+            val current = todo.removeFirst()
+            if (current == to) return true
+            if (seen.add(current)) todo.addAll(next[current].orEmpty())
+        }
+        return false
+    }
+    unions.forEach { u ->
+        val a = unit.getValue(u.husbandId)
+        val b = unit.getValue(u.wifeId)
+        if (a != b && !reaches(a, b) && !reaches(b, a)) ids.forEach { if (unit[it] == b) unit[it] = a }
+    }
+
+    val between = edges().distinct()
+    val units = unit.values.toSet()
+    val rank = units.associateWith { 0 }.toMutableMap()
+    var changed = true
+    while (changed) {
+        changed = false
+        between.forEach { (p, c) ->
+            if (rank.getValue(c) <= rank.getValue(p)) { rank[c] = rank.getValue(p) + 1; changed = true }
+        }
+    }
+
+    // Tight-tree pass: close the gaps left by longest-path ranking, one connected family at a time.
+    fun slack(e: Pair<Long, Long>) = rank.getValue(e.second) - rank.getValue(e.first) - 1
+    val done = mutableSetOf<Long>()
+    units.forEach { start ->
+        if (start in done) return@forEach
+        val tree = mutableSetOf(start)
+        while (true) {
+            var grew = true
+            while (grew) {
+                grew = false
+                between.forEach { e ->
+                    if (slack(e) == 0 && (e.first in tree) != (e.second in tree)) { tree.add(e.first); tree.add(e.second); grew = true }
+                }
+            }
+            val edge = between.filter { (it.first in tree) != (it.second in tree) }.minByOrNull(::slack) ?: break
+            val shift = if (edge.first in tree) slack(edge) else -slack(edge)
+            tree.forEach { rank[it] = rank.getValue(it) + shift }
+        }
+        val lowest = tree.minOf { rank.getValue(it) }
+        tree.forEach { rank[it] = rank.getValue(it) - lowest }
+        done.addAll(tree)
+    }
+    return ids.associateWith { rank.getValue(unit.getValue(it)) }
 }

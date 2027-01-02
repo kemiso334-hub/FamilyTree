@@ -65,4 +65,19 @@
 <string name="kin_lineal">Direct ancestor or descendant</string>
 <string name="kin_relative">Relative through multiple family links</string>
 <string name="kin_unrelated">No known relationship in the recorded data</string>
+<string name="export_pdf">Export PDF</string>
+<string name="reset_view">Reset view</string>
+<string name="confirm_remove">Remove this relationship?</string>
+<string name="incest">Marriage between direct relatives or siblings is not allowed</string>
+<string name="rel_parent_m">Father</string>
+<string name="rel_parent_f">Mother</string>
+<string name="rel_grand_m">Grandfather</string>
+<string name="rel_grand_f">Grandmother</string>
+<string name="rel_great_grand_m">Great-grandfather</string>
+<string name="rel_great_grand_f">Great-grandmother</string>
+<string name="rel_ancestor_m">Ancestor (%1$d)</string>
+<string name="rel_ancestor_f">Ancestor (%1$d)</string>
+<string name="rel_third_grand_m">2nd great-grandfather</string>
+<string name="rel_third_grand_f">2nd great-grandmother</string>
+<string name="birth_order">A parent must be born before the child</string>
 </resources>

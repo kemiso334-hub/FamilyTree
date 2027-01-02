@@ -70,10 +70,11 @@ fun AppUi(vm: FamilyViewModel = hiltViewModel()) {
                     composable("edit/{id}/{of}/{rel}") { e ->
                         fun arg(k: String) = e.arguments?.getString(k).orEmpty()
                         val id = arg("id").toLong()
-                        if (id == 0L || id in f.byId) EditScreen(vm, f.byId[id], arg("of").toLong(), arg("rel")) { nav.popBackStack() }
+                        if (id == 0L || id in f.byId) EditScreen(vm, f, f.byId[id], arg("of").toLong(), arg("rel")) { nav.popBackStack() }
                     }
                     composable("tree/{id}") { e ->
-                        TreeScreen(f, e.arguments?.getString("id")!!.toLong()) { nav.navigate("person/$it") }
+                        val id = e.arguments?.getString("id")?.toLongOrNull() ?: f.people.firstOrNull()?.id ?: 0L
+                        TreeScreen(f, id) { nav.navigate("person/$it") }
                     }
                 }
             }
@@ -109,5 +110,5 @@ fun AppUi(vm: FamilyViewModel = hiltViewModel()) {
 
 private fun LocalStrings(r: Rule) = when (r) {
     Rule.NAME -> R.string.NAME; Rule.DATE -> R.string.DATE; Rule.SELF -> R.string.SELF; Rule.CYCLE -> R.string.CYCLE
-    Rule.PARENT -> R.string.PARENT; Rule.DUPLICATE -> R.string.DUPLICATE; Rule.GENDER -> R.string.GENDER
+    Rule.PARENT -> R.string.PARENT; Rule.DUPLICATE -> R.string.DUPLICATE; Rule.GENDER -> R.string.GENDER; Rule.INCEST -> R.string.incest; Rule.BIRTH_ORDER -> R.string.birth_order
 }

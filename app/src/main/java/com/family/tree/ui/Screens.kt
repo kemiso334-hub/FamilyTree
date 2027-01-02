@@ -69,7 +69,16 @@ fun PersonScreen(vm: FamilyViewModel, f: Family, p: Person, go: (String) -> Unit
             val other = f.byId[if (up) l.parentId else l.childId] ?: return@forEach
             val kind = if (!up) R.string.child else if (other.male) R.string.father else R.string.mother
             Row("${text(kind)}: ${other.name}" + if (l.adopted) " (${text(R.string.adopted)})" else "") { go("person/${other.id}") }
-            TextButton({ vm.run { remove(l) } }) { Text(text(R.string.remove)) }
+            var confirmLink by remember { mutableStateOf<ParentChild?>(null) }
+            TextButton({ confirmLink = l }) { Text(text(R.string.remove)) }
+            confirmLink?.let { target ->
+                AlertDialog(
+                    onDismissRequest = { confirmLink = null },
+                    confirmButton = { TextButton({ confirmLink = null; vm.run { remove(target) } }) { Text(text(R.string.remove)) } },
+                    dismissButton = { TextButton({ confirmLink = null }) { Text(text(R.string.cancel)) } },
+                    text = { Text(text(R.string.confirm_remove)) }
+                )
+            }
         }
         f.unions.filter { it.husbandId == p.id || it.wifeId == p.id }.forEach { u ->
             val other = f.byId[if (u.husbandId == p.id) u.wifeId else u.husbandId] ?: return@forEach
@@ -125,9 +134,24 @@ fun PersonScreen(vm: FamilyViewModel, f: Family, p: Person, go: (String) -> Unit
 private fun label(s: Status) = when (s) { Status.MARRIED -> R.string.married; Status.DIVORCED -> R.string.divorced; Status.WIDOWED -> R.string.widowed }
 
 @Composable
-fun EditScreen(vm: FamilyViewModel, old: Person?, of: Long, relation: String, back: () -> Unit) {
+fun EditScreen(vm: FamilyViewModel, f: Family, old: Person?, of: Long, relation: String, back: () -> Unit) {
     val rel = relation.removeSuffix("_a")
-    var p by remember(old?.id) { mutableStateOf(old ?: Person(male = rel != "mother")) }
+    val basePerson = f.byId[of]
+    val defaultMale = when (rel) {
+        "mother" -> false
+        "spouse" -> !(basePerson?.male ?: true)
+        else -> true
+    }
+    var first by rememberSaveable(old?.id) { mutableStateOf(old?.first ?: "") }
+    var last by rememberSaveable(old?.id) { mutableStateOf(old?.last ?: "") }
+    var nick by rememberSaveable(old?.id) { mutableStateOf(old?.nick ?: "") }
+    var male by rememberSaveable(old?.id) { mutableStateOf(old?.male ?: defaultMale) }
+    var birth by rememberSaveable(old?.id) { mutableStateOf(old?.birth ?: "") }
+    var death by rememberSaveable(old?.id) { mutableStateOf(old?.death ?: "") }
+    var birthPlace by rememberSaveable(old?.id) { mutableStateOf(old?.birthPlace ?: "") }
+    var notes by rememberSaveable(old?.id) { mutableStateOf(old?.notes ?: "") }
+    var photo by rememberSaveable(old?.id) { mutableStateOf(old?.photo ?: "") }
+    val p = Person(old?.id ?: 0L, first, last, nick, male, birth, death, birthPlace, notes, photo)
     var saving by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -137,21 +161,21 @@ fun EditScreen(vm: FamilyViewModel, old: Person?, of: Long, relation: String, ba
             val ok = withContext(Dispatchers.IO) {
                 runCatching { context.contentResolver.openInputStream(uri)!!.use { i -> photoFile(context, name).outputStream().use { i.copyTo(it) } } }.isSuccess
             }
-            if (ok) p = p.copy(photo = name)
+            if (ok) photo = name
         }
     }
     LaunchedEffect(vm.error) { if (vm.error != null) saving = false }
     Column(Modifier.verticalScroll(rememberScrollState())) {
         Photo(p.photo)
         TextButton({ picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text(text(R.string.photo)) }
-        Field(p.first, R.string.first) { p = p.copy(first = it) }
-        Field(p.last, R.string.last) { p = p.copy(last = it) }
-        Field(p.nick, R.string.nick) { p = p.copy(nick = it) }
-        FlowChips(p.male) { p = p.copy(male = it) }
-        Field(p.birth, R.string.birth) { p = p.copy(birth = it.trim()) }
-        Field(p.death, R.string.death) { p = p.copy(death = it.trim()) }
-        Field(p.birthPlace, R.string.place) { p = p.copy(birthPlace = it) }
-        Field(p.notes, R.string.notes) { p = p.copy(notes = it) }
+        Field(first, R.string.first) { first = it }
+        Field(last, R.string.last) { last = it }
+        Field(nick, R.string.nick) { nick = it }
+        FlowChips(male) { male = it }
+        Field(birth, R.string.birth) { birth = it.trim() }
+        Field(death, R.string.death) { death = it.trim() }
+        Field(birthPlace, R.string.place) { birthPlace = it }
+        Field(notes, R.string.notes) { notes = it }
         Button({ saving = true; vm.run(back) { save(p, of, rel, relation.endsWith("_a")) } }, enabled = !saving) { Text(text(R.string.save)) }
     }
 }

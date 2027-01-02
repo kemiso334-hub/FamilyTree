@@ -66,6 +66,7 @@ class Repository @Inject constructor(private val db: Db) {
         // changing gender would break existing links
         if (p.id != 0L && f.byId[p.id]?.male != p.male &&
             (f.links.any { it.parentId == p.id } || f.unions.any { it.husbandId == p.id || it.wifeId == p.id })) check(Rule.GENDER)
+        if (p.id != 0L && f.byId[p.id]?.birth != p.birth && Rules.birthConflict(f, p)) check(Rule.BIRTH_ORDER)
         if (p.id != 0L) dao.update(p) else {
             val id = dao.insert(p)
             if (of != 0L) relate(of, id, rel, adopted)

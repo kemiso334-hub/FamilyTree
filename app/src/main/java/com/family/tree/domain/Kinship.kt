@@ -13,29 +13,54 @@ fun kinshipKey(family: Family, fromId: Long, toId: Long): String {
     val siblings = Rules.siblings(family, fromId)
     siblings[to]?.let { return when (it) { Sibling.FULL -> "sibling_full"; Sibling.PATERNAL -> "sibling_paternal"; Sibling.MATERNAL -> "sibling_maternal"; Sibling.OTHER -> "sibling" } }
 
-    // Breadth-first search through parent, child and spouse edges; handles cousin marriages
-    // and multiple paths without looping forever.
-    data class Step(val id: Long, val depth: Int, val first: Long)
-    val queue = ArrayDeque<Step>()
-    val seen = mutableSetOf(fromId)
-    fun neighbors(id: Long): List<Long> = buildList {
-        family.links.filter { it.childId == id }.forEach { add(it.parentId) }
-        family.links.filter { it.parentId == id }.forEach { add(it.childId) }
-        family.unions.filter { it.husbandId == id || it.wifeId == id }.forEach { add(if (it.husbandId == id) it.wifeId else it.husbandId) }
-    }.distinct()
-    neighbors(fromId).forEach { queue.add(Step(it, 1, it)); seen.add(it) }
-    while (queue.isNotEmpty()) {
-        val step = queue.removeFirst()
-        if (step.id == toId) {
-            val first = family.byId[step.first]
-            return when {
-                first != null && first.id in parents -> "ancestor_or_descendant"
-                first != null && first.id in children -> "ancestor_or_descendant"
-                else -> "relative"
+    // Pure vertical ancestor check (parent edges only)
+    fun isPureAncestor(start: Long, target: Long): Boolean {
+        val seen = mutableSetOf<Long>()
+        val q = ArrayDeque<Long>()
+        q.add(start)
+        while (q.isNotEmpty()) {
+            val cur = q.removeFirst()
+            for (l in family.links) {
+                if (l.childId == cur) {
+                    if (l.parentId == target) return true
+                    if (seen.add(l.parentId)) q.add(l.parentId)
+                }
             }
         }
-        if (step.depth < family.people.size) neighbors(step.id).forEach { next ->
-            if (seen.add(next)) queue.add(Step(next, step.depth + 1, step.first))
+        return false
+    }
+    // Pure vertical descendant check (child edges only)
+    fun isPureDescendant(start: Long, target: Long): Boolean {
+        val seen = mutableSetOf<Long>()
+        val q = ArrayDeque<Long>()
+        q.add(start)
+        while (q.isNotEmpty()) {
+            val cur = q.removeFirst()
+            for (l in family.links) {
+                if (l.parentId == cur) {
+                    if (l.childId == target) return true
+                    if (seen.add(l.childId)) q.add(l.childId)
+                }
+            }
+        }
+        return false
+    }
+    if (isPureAncestor(fromId, toId) || isPureDescendant(fromId, toId)) return "ancestor_or_descendant"
+
+    // Undirected BFS for collateral/extended relatives (uncles, cousins, in-laws)
+    val seen = mutableSetOf(fromId)
+    val queue = ArrayDeque<Long>()
+    queue.add(fromId)
+    while (queue.isNotEmpty()) {
+        val cur = queue.removeFirst()
+        val neighbors = buildList {
+            family.links.filter { it.childId == cur }.forEach { add(it.parentId) }
+            family.links.filter { it.parentId == cur }.forEach { add(it.childId) }
+            family.unions.filter { it.husbandId == cur || it.wifeId == cur }.forEach { add(if (it.husbandId == cur) it.wifeId else it.husbandId) }
+        }
+        for (next in neighbors) {
+            if (next == toId) return "relative"
+            if (seen.add(next)) queue.add(next)
         }
     }
     return "unrelated"

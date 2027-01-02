@@ -4,13 +4,20 @@ package com.family.tree.domain
 object Gedcom {
     private val months = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(" ")
 
-    private fun toGed(d: String) = if (d.length == 10) "${d.substring(8).toInt()} ${months[d.substring(5, 7).toInt() - 1]} ${d.take(4)}" else d
+    private fun toGed(d: String): String {
+        val parts = d.split('-')
+        return if (parts.size == 3) "${parts[2].toInt()} ${months[parts[1].toInt() - 1]} ${parts[0]}" else d
+    }
     private fun fromGed(d: String): String {
         val p = d.trim().uppercase().split(Regex("\\s+"))
-        val year = p.lastOrNull { it.matches(Regex("\\d{4}")) } ?: return ""
+        val year = p.lastOrNull { it.matches(Regex("\\d{3,4}")) } ?: return ""
         val day = p[0].toIntOrNull()
         val month = p.getOrNull(1)?.let { months.indexOf(it) + 1 } ?: 0
-        return if (p.size == 3 && day != null && day in 1..31 && month > 0) "%s-%02d-%02d".format(java.util.Locale.US, year, month, day) else year
+        if (p.size == 3 && day != null && month > 0) {
+            val candidate = "%s-%02d-%02d".format(java.util.Locale.US, year, month, day)
+            return try { java.time.LocalDate.parse("%s-%02d-%02d".format(java.util.Locale.US, year.padStart(4, '0'), month, day)); candidate } catch (_: java.time.DateTimeException) { "" }
+        }
+        return year
     }
 
     fun write(f: Family): String {

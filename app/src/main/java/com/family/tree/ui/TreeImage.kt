@@ -7,6 +7,7 @@ import android.net.Uri
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import com.family.tree.R
 import com.family.tree.domain.*
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -14,7 +15,7 @@ import kotlin.math.atan2
 private data class TreeMetrics(
     val placed: Map<Long, Node>,
     val cardW: Float = 250f,
-    val cardH: Float = 116f,
+    val cardH: Float = 176f,
     val gapX: Float = 64f,
     val gapY: Float = 260f,
     val padX: Float = 140f,
@@ -29,7 +30,7 @@ private data class TreeMetrics(
     fun y(id: Long) = (maxGen - placed.getValue(id).generation) * (cardH + gapY) + padY
 }
 
-private fun drawBotanicalTree(canvas: Canvas, f: Family, m: TreeMetrics, focusId: Long) {
+private fun drawBotanicalTree(context: Context, canvas: Canvas, f: Family, m: TreeMetrics, focusId: Long) {
     val ancestorDepths = ancestorDepthMap(f, focusId)
     val placed = m.placed
     canvas.drawColor(Color.rgb(250, 249, 243))
@@ -154,7 +155,7 @@ private fun drawBotanicalTree(canvas: Canvas, f: Family, m: TreeMetrics, focusId
             .setEllipsize(android.text.TextUtils.TruncateAt.END)
             .build()
 
-        val years = listOf(person.birth.take(4), person.death.take(4)).filter { it.isNotEmpty() }.joinToString(" - ")
+        val years = listOf(person.birth.substringBefore('-'), person.death.substringBefore('-')).filter { it.isNotEmpty() }.joinToString(" - ")
         val subH = if (years.isNotEmpty()) 26f else 0f
         val totalH = nameLayout.height + subH
         val startY = top + (m.cardH - totalH) / 2f
@@ -170,7 +171,16 @@ private fun drawBotanicalTree(canvas: Canvas, f: Family, m: TreeMetrics, focusId
         if (depth != null) {
             val badgeRect = RectF(left + m.cardW - 118f, top - 16f, left + m.cardW - 12f, top + 16f)
             canvas.drawRoundRect(badgeRect, 16f, 16f, badgePaint)
-            canvas.drawText(ancestorLabel(depth), badgeRect.centerX(), badgeRect.centerY() + 7f, badgeTextPaint)
+            canvas.drawText(context.getString(
+                when (depth) {
+                    1 -> if (f.byId[person.id]?.male != false) R.string.rel_parent_m else R.string.rel_parent_f
+                    2 -> if (f.byId[person.id]?.male != false) R.string.rel_grand_m else R.string.rel_grand_f
+                    3 -> if (f.byId[person.id]?.male != false) R.string.rel_great_grand_m else R.string.rel_great_grand_f
+                    4 -> if (f.byId[person.id]?.male != false) R.string.rel_third_grand_m else R.string.rel_third_grand_f
+                    else -> if (f.byId[person.id]?.male != false) R.string.rel_ancestor_m else R.string.rel_ancestor_f
+                },
+                depth
+            ), badgeRect.centerX(), badgeRect.centerY() + 7f, badgeTextPaint)
         }
     }
 }
@@ -195,7 +205,7 @@ fun saveTree(c: Context, f: Family, uri: Uri, focusId: Long = 0L) {
         Bitmap.Config.ARGB_8888
     )
     val canvas = Canvas(bitmap).apply { scale(scale, scale) }
-    drawBotanicalTree(canvas, f, m, focusId)
+    drawBotanicalTree(c, canvas, f, m, focusId)
 
     c.contentResolver.openOutputStream(uri, "wt")!!.use { output ->
         check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) { "PNG export failed" }
@@ -211,7 +221,7 @@ fun saveTreePdf(c: Context, f: Family, uri: Uri, focusId: Long = 0L) {
     val doc = PdfDocument()
     val pageInfo = PdfDocument.PageInfo.Builder(m.width.toInt().coerceAtLeast(1), m.height.toInt().coerceAtLeast(1), 1).create()
     val page = doc.startPage(pageInfo)
-    drawBotanicalTree(page.canvas, f, m, focusId)
+    drawBotanicalTree(c, page.canvas, f, m, focusId)
     doc.finishPage(page)
 
     c.contentResolver.openOutputStream(uri, "wt")!!.use { output ->

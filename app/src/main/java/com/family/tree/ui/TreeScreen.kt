@@ -34,7 +34,7 @@ import kotlin.math.PI
 import kotlin.math.atan2
 
 private const val W = 250f
-private const val H = 116f
+private const val H = 176f
 private const val GAP_X = 64f
 private const val GAP_Y = 260f
 
@@ -54,24 +54,29 @@ internal fun ancestorDepthMap(f: Family, startId: Long): Map<Long, Int> {
     return depths
 }
 
-internal fun ancestorLabel(depth: Int): String = when (depth) {
-    1 -> "أب"
-    2 -> "جد"
-    3 -> "جد ثاني"
-    4 -> "جد ثالث"
-    else -> "سلف ($depth)"
+@Composable
+internal fun ancestorLabel(depth: Int, male: Boolean): String = when (depth) {
+    1 -> stringResource(if (male) R.string.rel_parent_m else R.string.rel_parent_f)
+    2 -> stringResource(if (male) R.string.rel_grand_m else R.string.rel_grand_f)
+    3 -> stringResource(if (male) R.string.rel_great_grand_m else R.string.rel_great_grand_f)
+    4 -> stringResource(if (male) R.string.rel_third_grand_m else R.string.rel_third_grand_f)
+    else -> stringResource(if (male) R.string.rel_ancestor_m else R.string.rel_ancestor_f, depth)
 }
 
 @Composable
 fun TreeScreen(f: Family, start: Long, open: (Long) -> Unit) {
     val nodes = remember(f) { layout(f).associateBy { it.id } }
     val maxGen = remember(nodes) { nodes.values.maxOfOrNull { it.generation } ?: 0 }
-    fun pos(id: Long) = nodes.getValue(id).let {
+    fun pos(id: Long) = nodes[id]?.let {
         Offset(it.column * (W + GAP_X), (maxGen - it.generation) * (H + GAP_Y))
-    }
+    } ?: Offset.Zero
 
-    var focus by remember { mutableLongStateOf(start) }
+    var focus by remember(start, nodes) {
+        mutableLongStateOf(if (start in nodes) start else nodes.keys.firstOrNull() ?: 0L)
+    }
     val ancestorDepths = remember(f, focus) { ancestorDepthMap(f, focus) }
+    // stringResource is composable, so resolve the badge texts outside the Canvas
+    val badgeLabels = ancestorDepths.mapValues { (id, d) -> ancestorLabel(d, f.byId[id]?.male ?: true) }
     var scale by remember { mutableFloatStateOf(0.85f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     var size by remember { mutableStateOf(IntSize.Zero) }
@@ -80,7 +85,7 @@ fun TreeScreen(f: Family, start: Long, open: (Long) -> Unit) {
 
     val labels = remember(f, colors) {
         f.people.associate { p ->
-            val years = listOf(p.birth.take(4), p.death.take(4)).filter { it.isNotEmpty() }.joinToString(" - ")
+            val years = listOf(p.birth.substringBefore('-'), p.death.substringBefore('-')).filter { it.isNotEmpty() }.joinToString(" - ")
             val display = if (years.isNotEmpty()) "${p.name}\n$years" else p.name
             p.id to measurer.measure(
                 display,
@@ -123,15 +128,17 @@ fun TreeScreen(f: Family, start: Long, open: (Long) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             TextButton({ savePng.launch("tree_4k.png") }) { Text(stringResource(R.string.image)) }
-            TextButton({ savePdf.launch("family_tree.pdf") }) { Text("تصدير PDF") }
-            TextButton({ recenter(start, resetScale = true) }) { Text("إعادة الضبط") }
+            TextButton({ savePdf.launch("family_tree.pdf") }) { Text(stringResource(R.string.export_pdf)) }
+            TextButton({ recenter(start, resetScale = true) }) { Text(stringResource(R.string.reset_view)) }
         }
         Canvas(
             Modifier.fillMaxSize().clipToBounds().onSizeChanged { size = it }
                 .pointerInput(Unit) {
                     detectTransformGestures { c, move, zoom, _ ->
-                        val next = (scale * zoom).coerceIn(0.10f, 3f)
-                        pan = c - (c - pan) * (next / scale) + move
+                        val safeScale = if (scale <= 0.001f) 0.85f else scale
+                        val next = (safeScale * zoom).coerceIn(0.10f, 3f)
+                        val ratio = if (safeScale > 0f) next / safeScale else 1f
+                        pan = c - (c - pan) * ratio + move
                         scale = next
                     }
                 }
@@ -173,7 +180,7 @@ fun TreeScreen(f: Family, start: Long, open: (Long) -> Unit) {
                 }
 
                 // Parent (bottom) -> Child (top) clean orthogonal-curved connectors
-                val validLinks = f.links.filter { it.parentId in nodes && it.childId in nodes }
+                val validLinks = f.links.filter { nodes.containsKey(it.parentId) && nodes.containsKey(it.childId) }
                 validLinks.forEach { link ->
                     val onLineage = (link.parentId in ancestorDepths || link.parentId == focus) &&
                         (link.childId in ancestorDepths || link.childId == focus)
@@ -224,7 +231,7 @@ fun TreeScreen(f: Family, start: Long, open: (Long) -> Unit) {
                 }
 
                 // Unions (marriages)
-                f.unions.filter { it.husbandId in nodes && it.wifeId in nodes }.forEach { u ->
+                f.unions.filter { nodes.containsKey(it.husbandId) && nodes.containsKey(it.wifeId) }.forEach { u ->
                     val a = pos(u.husbandId) + Offset(W / 2f, H / 2f)
                     val b = pos(u.wifeId) + Offset(W / 2f, H / 2f)
                     val mColor = when (u.status) {
@@ -270,14 +277,18 @@ fun TreeScreen(f: Family, start: Long, open: (Long) -> Unit) {
                         val badgeH = 28f
                         val badgeTopLeft = Offset(at.x + W - badgeW - 10f, at.y - badgeH / 2f)
                         drawRoundRect(ancestorColor, badgeTopLeft, Size(badgeW, badgeH), CornerRadius(14f))
-                        val badgeText = measurer.measure(
-                            ancestorLabel(depth),
-                            TextStyle(color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        )
-                        drawText(
-                            badgeText,
-                            topLeft = badgeTopLeft + Offset((badgeW - badgeText.size.width) / 2f, (badgeH - badgeText.size.height) / 2f)
-                        )
+                        val badgeText = runCatching {
+                            measurer.measure(
+                                badgeLabels[id].orEmpty(),
+                                TextStyle(color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            )
+                        }.getOrNull()
+                        badgeText?.let {
+                            drawText(
+                                it,
+                                topLeft = badgeTopLeft + Offset((badgeW - it.size.width) / 2f, (badgeH - it.size.height) / 2f)
+                            )
+                        }
                     }
                 }
             }

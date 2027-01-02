@@ -65,4 +65,19 @@
 <string name="kin_lineal">صلة نسب مباشرة (أصل أو فرع)</string>
 <string name="kin_relative">قريب عبر أكثر من علاقة عائلية</string>
 <string name="kin_unrelated">لا توجد صلة معروفة في البيانات</string>
+<string name="export_pdf">تصدير PDF</string>
+<string name="reset_view">إعادة الضبط</string>
+<string name="confirm_remove">إزالة هذه العلاقة؟</string>
+<string name="incest">علاقة زواج غير مسموحة بين الأصول أو الأشقاء</string>
+<string name="rel_parent_m">أب</string>
+<string name="rel_parent_f">أم</string>
+<string name="rel_grand_m">جد</string>
+<string name="rel_grand_f">جدة</string>
+<string name="rel_great_grand_m">جد ثاني</string>
+<string name="rel_great_grand_f">جدة ثانية</string>
+<string name="rel_ancestor_m">سلف (%1$d)</string>
+<string name="rel_ancestor_f">سلفة (%1$d)</string>
+<string name="rel_third_grand_m">جد ثالث</string>
+<string name="rel_third_grand_f">جدة ثالثة</string>
+<string name="birth_order">تاريخ ميلاد الوالد يجب أن يسبق ميلاد الابن</string>
 </resources>
