@@ -11,7 +11,7 @@ plugins {
 android {
     namespace = "com.family.tree"
     compileSdk = 36
-    defaultConfig { applicationId = "com.family.tree"; minSdk = 26; targetSdk = 36; versionCode = 3; versionName = "1.2" }
+    defaultConfig { applicationId = "com.family.tree"; minSdk = 26; targetSdk = 36; versionCode = 10; versionName = "2.0" }
     if (keys.exists()) {
         val p = Properties()
         FileInputStream(keys).use { stream -> p.load(stream) }
