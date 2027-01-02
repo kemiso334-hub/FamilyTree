@@ -34,7 +34,8 @@ private const val H = 120f
 @Composable
 fun TreeScreen(f: Family, start: Long, open: (Long) -> Unit) {
     val nodes = remember(f) { layout(f).associateBy { it.id } }
-    fun pos(id: Long) = nodes.getValue(id).let { Offset(it.column * (W + 60), it.generation * (H + 140)) }
+    val maxGen = remember(nodes) { nodes.values.maxOfOrNull { it.generation } ?: 0 }
+    fun pos(id: Long) = nodes.getValue(id).let { Offset(it.column * (W + 60), (maxGen - it.generation) * (H + 140)) }
     var focus by remember { mutableLongStateOf(start) }
     var scale by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
@@ -79,16 +80,16 @@ fun TreeScreen(f: Family, start: Long, open: (Long) -> Unit) {
             val trunkColor = androidx.compose.ui.graphics.Color(0xFF79543A)
             val validLinks = f.links.filter { it.parentId in nodes && it.childId in nodes }
             val rootX = W / 2f // column 0 is the centered trunk; branches extend left and right
-            val topY = (nodes.values.minOfOrNull { it.generation } ?: 0) * (H + 140) + H + 24
-            val bottomY = (nodes.values.maxOfOrNull { it.generation } ?: 0) * (H + 140) + H + 80
+            val topY = H / 2f
+            val bottomY = maxGen * (H + 140) + H + 80f
             val trunk = Path().apply {
-                moveTo(rootX, topY)
-                cubicTo(rootX - 24f, (topY + bottomY) / 3f, rootX + 28f, (topY + bottomY) * 2f / 3f, rootX, bottomY)
+                moveTo(rootX, bottomY)
+                cubicTo(rootX - 24f, (topY + bottomY) * 2f / 3f, rootX + 28f, (topY + bottomY) / 3f, rootX, topY)
             }
             drawPath(trunk, trunkColor.copy(alpha = .78f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 13f, cap = StrokeCap.Round))
             validLinks.forEach { link ->
-                val parent = pos(link.parentId) + Offset(W / 2, H)
-                val child = pos(link.childId) + Offset(W / 2, 0f)
+                val parent = pos(link.parentId) + Offset(W / 2, 0f)
+                val child = pos(link.childId) + Offset(W / 2, H)
                 val middleY = (parent.y + child.y) / 2f
                 val branch = Path().apply {
                     moveTo(parent.x, parent.y)

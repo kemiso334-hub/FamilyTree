@@ -17,11 +17,15 @@ fun saveTree(c: Context, f: Family, uri: Uri) {
     val gapY = 140f
     val minColumn = placed.values.minOf { it.column }
     val maxColumn = placed.values.maxOf { it.column }
+    val maxGen = placed.values.maxOf { it.generation }
     fun x(id: Long) = (placed.getValue(id).column - minColumn) * (cardW + gapX) + 30f
-    fun y(id: Long) = placed.getValue(id).generation * (cardH + gapY) + 30f
+    fun y(id: Long) = (maxGen - placed.getValue(id).generation) * (cardH + gapY) + 30f
     val w = (maxColumn - minColumn + 1f) * (cardW + gapX) + 60f
-    val h = (placed.values.maxOf { it.generation } + 1) * (cardH + gapY) + 60f
-    val scale = minOf(1f, 4096f / maxOf(w, h))
+    val h = (maxGen + 1) * (cardH + gapY) + 90f
+    // High-resolution 4K+ export (aims for at least 3840px on the longest side, capped at 8192px)
+    val longest = maxOf(w, h)
+    val targetMax = maxOf(4096f, longest).coerceAtMost(8192f)
+    val scale = targetMax / longest
     val bitmap = Bitmap.createBitmap((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap).apply { drawColor(Color.rgb(250, 249, 244)); scale(scale, scale) }
     val branch = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(102, 139, 85); style = Paint.Style.STROKE; strokeWidth = 5f; strokeCap = Paint.Cap.ROUND }
@@ -31,17 +35,17 @@ fun saveTree(c: Context, f: Family, uri: Uri) {
     val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(102, 139, 85); style = Paint.Style.STROKE; strokeWidth = 2f }
     val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(35, 48, 34); textSize = 32f; textAlign = Paint.Align.CENTER }
 
-    val minGen = placed.values.minOf { it.generation }
-    val maxGen = placed.values.maxOf { it.generation }
     val rootX = (0f - minColumn) * (cardW + gapX) + cardW / 2f + 30f
+    val topY = 30f + cardH / 2f
+    val bottomY = maxGen * (cardH + gapY) + cardH + 80f
     val trunkPath = Path().apply {
-        moveTo(rootX, minGen * (cardH + gapY) + cardH + 24f)
-        cubicTo(rootX - 24f, h / 3f, rootX + 28f, h * 2f / 3f, rootX, maxGen * (cardH + gapY) + cardH + 50f)
+        moveTo(rootX, bottomY)
+        cubicTo(rootX - 24f, (topY + bottomY) * 2f / 3f, rootX + 28f, (topY + bottomY) / 3f, rootX, topY)
     }
     canvas.drawPath(trunkPath, trunk)
     f.links.filter { it.parentId in placed && it.childId in placed }.forEach {
-        val sx = x(it.parentId) + cardW / 2f; val sy = y(it.parentId) + cardH
-        val ex = x(it.childId) + cardW / 2f; val ey = y(it.childId)
+        val sx = x(it.parentId) + cardW / 2f; val sy = y(it.parentId)
+        val ex = x(it.childId) + cardW / 2f; val ey = y(it.childId) + cardH
         val mid = (sy + ey) / 2f
         val path = Path().apply { moveTo(sx, sy); cubicTo(sx, mid, ex, mid, ex, ey) }
         canvas.drawPath(path, branch)
