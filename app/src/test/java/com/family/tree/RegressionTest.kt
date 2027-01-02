@@ -48,4 +48,14 @@ class RegressionTest {
         val f = Family(listOf(p(1, birth = "950"), p(2, birth = "950-03-05")))
         assertEquals(listOf("950", "950-03-05"), Gedcom.read(Gedcom.write(f)).people.map { it.birth })
     }
+
+    // Used to loop forever because of float rounding when placing siblings
+    @Test(timeout = 5000) fun manyChildrenDoNotHangTheLayout() {
+        for (n in 1..60) {
+            val kids = (3L..n + 2L).toList()
+            val f = Family((1L..n + 2L).map { p(it, it != 2L) }, listOf(Union(1, 2)),
+                kids.flatMap { listOf(ParentChild(1, it), ParentChild(2, it)) })
+            assertEquals(n + 2, layout(f).size)
+        }
+    }
 }

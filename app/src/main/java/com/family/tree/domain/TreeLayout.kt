@@ -61,7 +61,9 @@ fun layout(f: Family): List<Node> {
         while (moved) {
             moved = false
             for (existing in list) {
-                if (kotlin.math.abs(existing - candidate) < minSpacing) {
+                // Tolerance is required: (existing + minSpacing) - existing can round to slightly
+                // less than minSpacing, which would repeat the same step forever.
+                if (kotlin.math.abs(existing - candidate) < minSpacing - 0.01f) {
                     candidate = existing + minSpacing
                     moved = true
                 }
